@@ -346,16 +346,24 @@ Kostenmodell, 12 Folds, Merkmalssatz v1+v2, boosting, Schwelle 0:
 | 6 Bars (H1) | 6 Bars | 10,8 | 188 | 663 USD | −1,36 |
 | 24 Bars (H1) | 24 Bars | 30,5 | 66 | 231 USD | −0,83 |
 | 48 Bars (H1) | 48 Bars | 55,6 | 36 | 126 USD | **+0,02** |
+| 96 Bars (H1) | 96 Bars | 100,5 | 20 | 70 USD | −0,29 |
 
-Die Reihe ist monoton, über fast drei Größenordnungen im Sharpe, und sie
-kreuzt die Null bei 48 Bars Haltedauer. Buy-and-Hold liegt auf diesen Folds
-bei +0,21.
+Die Reihe steigt monoton über fast drei Größenordnungen im Sharpe, kreuzt die
+Null bei 48 Bars Haltedauer — und kippt bei 96 wieder. Buy-and-Hold liegt auf
+diesen Folds bei +0,21.
 
 Das ist die Bestätigung der Kostendiagnose, und es ist eine stärkere Form von
 Beleg als ein einzelner guter Wert: eine vorhergesagte Richtung, die über
 eine geordnete Parameterreihe hält. Die erste Zeile ist nicht streng
 vergleichbar — sie wurde auf 4 Folds und nur mit dem ersten Merkmalssatz
-gemessen — die übrigen vier sind es.
+gemessen — die übrigen fünf sind es.
+
+Der Knick bei 96 Bars ist genauso aufschlussreich wie der Anstieg davor. Die
+Kosten sinken weiter (70 statt 126 USD), das Ergebnis aber nicht: bei 20
+Trades je Testfenster ist die Kostenbremse ausgereizt, und was bleibt, ist
+ein Signal, das über 96 Bars schwächer ist als über 24. Beide Effekte laufen
+gegeneinander, und ihr Optimum liegt bei dieser Kostenstruktur dort, wo der
+Sharpe gerade die Null berührt — nicht darüber.
 
 **Was es nicht ist: ein Ergebnis.** +0,02 bei einem Standardfehler von ±2,01
 je Fold ist von Null nicht zu unterscheiden. Und die Schwellenstaffel auf
