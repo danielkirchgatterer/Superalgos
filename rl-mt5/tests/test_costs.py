@@ -153,3 +153,22 @@ def test_stressaufschlag_wirkt_auch_relativ():
     normal = cm.spread_usd(price=px)
     stress = cm.spread_usd(price=px, stressed=True)
     assert stress == pytest.approx(normal * 3.0, rel=1e-9)
+
+
+def test_kostenfaktor_wirkt_auch_im_bps_modus():
+    """Der Stresstest muss auf beiden Profilen gleich wirken. Waere er im
+    relativen Profil wirkungslos, haette ein dort gefundener Vorteil den
+    Stresstest nur deshalb bestanden, weil nichts gestresst wurde."""
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    px = 90_000.0
+    for prof in ("tickmill", "tickmill_relativ"):
+        eins = CostModel(base.with_overrides(
+            {"costs": {"profile": prof}}).cost_profile)
+        drei = CostModel(base.with_overrides(
+            {"costs": {"profile": prof, "spread_multiplier": 3.0,
+                       "slippage_multiplier": 3.0}}).cost_profile)
+        a = eins.transaction_cost(0.1, px).total
+        b = drei.transaction_cost(0.1, px).total
+        assert b == pytest.approx(3.0 * a, rel=1e-9), (prof, a, b)

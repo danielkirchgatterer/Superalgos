@@ -476,6 +476,16 @@ class Config(_Base):
         d["name"] = f"{p.name}_s{m.spread_multiplier:g}"
         d["spread"]["typical_usd"] *= m.spread_multiplier
         d["spread"]["min_usd"] *= m.spread_multiplier
+        # Im bps-Modus haengen die Kosten an diesen Feldern, nicht an den
+        # USD-Betraegen. Ohne sie waere die Sensitivitaetsanalyse auf dem
+        # relativen Profil wirkungslos -- und das waere der schlimmere
+        # Fehler: ein Vorteil, der nur deshalb haelt, weil der Stresstest
+        # nichts gestresst hat.
+        if d["spread"].get("bps") is not None:
+            d["spread"]["bps"] *= m.spread_multiplier
+        d["spread"]["min_bps"] = d["spread"].get("min_bps", 0.0) * m.spread_multiplier
+        if d["slippage"].get("bps_per_side") is not None:
+            d["slippage"]["bps_per_side"] *= m.slippage_multiplier
         d["slippage"]["usd_per_side"] *= m.slippage_multiplier
         d["commission"]["usd_per_lot_per_side"] *= m.commission_multiplier
         d["commission"]["pct_per_side"] *= m.commission_multiplier

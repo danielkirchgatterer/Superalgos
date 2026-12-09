@@ -69,6 +69,9 @@ def main() -> int:
                     help="Vorhersagehorizont in Bars")
     ap.add_argument("--max-folds", type=int, default=12)
     ap.add_argument("--features", choices=["v1", "v2", "beide"], default="v1")
+    ap.add_argument("--cost-factor", type=float, default=1.0,
+                    help="Spread und Slippage mal diesem Faktor. Ein Vorteil, "
+                         "der bei doppeltem Spread verschwindet, ist keiner.")
     ap.add_argument("--profile", default=None,
                     help="Kostenprofil, z. B. tickmill oder tickmill_relativ")
     ap.add_argument("--min-holding", default=None,
@@ -93,8 +96,14 @@ def main() -> int:
         ov["features"] = {"set": dict(V2_SET)}
     if args.min_holding is not None:
         ov["env"] = {"limits": {"min_holding": args.min_holding}}
-    if args.profile:
-        ov["costs"] = {"profile": args.profile}
+    if args.profile or args.cost_factor != 1.0:
+        c = {}
+        if args.profile:
+            c["profile"] = args.profile
+        if args.cost_factor != 1.0:
+            c["spread_multiplier"] = args.cost_factor
+            c["slippage_multiplier"] = args.cost_factor
+        ov["costs"] = c
     if ov:
         base = base.with_overrides(ov)
 
@@ -275,8 +284,10 @@ def main() -> int:
     tfs = "-".join(args.timeframe)
     mh = (str(args.min_holding).replace(" ", "") if args.min_holding else "0")
     ziel_datei = (ROOT / base.run.artifacts_dir / "reports"
-                  / f"supervised_{args.profile or base.costs.profile}_{tfs}"
-                    f"_{args.features}_{args.kind}_h{args.horizon}_mh{mh}.json")
+                  / (f"supervised_{args.profile or base.costs.profile}"
+                     + (f"_x{args.cost_factor:g}" if args.cost_factor != 1.0 else "")
+                     + f"_{tfs}"
+                     + f"_{args.features}_{args.kind}_h{args.horizon}_mh{mh}.json"))
     ziel_datei.parent.mkdir(parents=True, exist_ok=True)
     ziel_datei.write_text(json.dumps(alles, indent=2), encoding="utf-8")
     print(f"\nBericht: {ziel_datei}")
