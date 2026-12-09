@@ -47,7 +47,9 @@ from rlmt5.dataset import build_dataset, segments_from_report
 from rlmt5.features import FeatureScaler, compute_features
 from rlmt5.splits import walk_forward_folds
 from rlmt5.experiment_log import ExperimentEntry, ExperimentLog
-from rlmt5.supervised import evaluate_classifier, fit_classifier, tradeable_target
+from rlmt5.supervised import (
+    evaluate_classifier, fit_classifier, tradeable_target, train_range_for_horizon,
+)
 
 V2_SET = {
     "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
@@ -146,12 +148,13 @@ def main() -> int:
             voll = build_dataset(df, cfg, scaler, segments=segments)
             # Das Ziel der letzten Bars des Trainingsfensters liegt im
             # Validierungsfenster -- abschneiden, sonst ist es Leakage.
-            tr_ende = fold.train.end - (1 + args.horizon)
-            if tr_ende <= fold.train.start:
+            tr_start, tr_ende = train_range_for_horizon(
+                fold.train.start, fold.train.end, args.horizon)
+            if tr_ende <= tr_start:
                 continue
             try:
                 res = fit_classifier(
-                    voll, ziel, index_range=(fold.train.start, tr_ende),
+                    voll, ziel, index_range=(tr_start, tr_ende),
                     kind=args.kind,
                 )
             except ValueError as e:

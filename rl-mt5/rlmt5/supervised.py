@@ -117,6 +117,24 @@ def tradeable_target(df: pd.DataFrame, horizon: int = 1) -> np.ndarray:
     return aus - ein
 
 
+def train_range_for_horizon(start: int, end: int, horizon: int) -> tuple[int, int]:
+    """Trainingsbereich, dessen Ziel nicht ins Testfenster reicht.
+
+    ``tradeable_target`` zielt von Open(i+1) auf Open(i+1+h). Die Bar i
+    braucht also Daten bis i+1+h. Bleiben die letzten ``1 + h`` Bars des
+    Trainingsfensters drin, ist ihr Ziel bereits das, was danach kommt --
+    Leakage, und zwar genau die Art, die ein Ergebnis unbemerkt schoen
+    rechnet. Diese Funktion steht hier und nicht im Skript, damit die Regel
+    nicht zwischen Aufrufern auseinanderlaeuft.
+
+    Gibt ``(start, start)`` zurueck, wenn nach dem Abschneiden nichts bleibt.
+    """
+    ende = end - (1 + int(horizon))
+    if ende <= start:
+        return (start, start)
+    return (start, ende)
+
+
 def fit_classifier(
     dataset: EnvDataset,
     target: np.ndarray,

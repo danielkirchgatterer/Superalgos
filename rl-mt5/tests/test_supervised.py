@@ -163,3 +163,19 @@ def test_noetige_trefferquote_waechst_mit_den_kosten():
     assert noetig(k / 2, 0.00437) - 0.5 == pytest.approx(
         (noetig(k, 0.00437) - 0.5) / 2, rel=1e-9
     )
+
+
+def test_trainingsbereich_schneidet_horizont_plus_fill_ab():
+    """Die Bar i zielt auf Open(i+1+h), braucht also Daten bis i+1+h.
+    Abgeschnitten werden muessen 1+h Bars, nicht h."""
+    from rlmt5.supervised import train_range_for_horizon
+    assert train_range_for_horizon(100, 1000, 0) == (100, 999)
+    assert train_range_for_horizon(100, 1000, 1) == (100, 998)
+    assert train_range_for_horizon(100, 1000, 24) == (100, 975)
+    assert train_range_for_horizon(100, 1000, 48) == (100, 951)
+
+
+def test_trainingsbereich_wird_leer_statt_negativ():
+    from rlmt5.supervised import train_range_for_horizon
+    assert train_range_for_horizon(100, 110, 24) == (100, 100)
+    assert train_range_for_horizon(100, 101, 0) == (100, 100)
