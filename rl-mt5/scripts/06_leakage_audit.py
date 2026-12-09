@@ -31,6 +31,11 @@ def main() -> int:
     ap.add_argument("--config", default=None)
     ap.add_argument("--timeframe", nargs="*", default=None)
     ap.add_argument("--profile", default=None)
+    ap.add_argument("--features", choices=["v1", "beide"], default="v1",
+                    help="Welcher Merkmalssatz geprueft wird. Der zweite Satz "
+                         "muss dieselbe Kausalitaetsgarantie erfuellen wie der "
+                         "erste; wer nur v1 prueft, prueft nicht den Satz, mit "
+                         "dem gemessen wurde.")
     ap.add_argument("--max-bars", type=int, default=20000,
                     help="Obergrenze fuer die Kausalitaetspruefung (Rechenzeit)")
     args = ap.parse_args()
@@ -46,6 +51,13 @@ def main() -> int:
         over = {"timeframe": tf}
         if args.profile:
             over["costs"] = {"profile": args.profile}
+        if args.features == "beide":
+            over["features"] = {"set": {
+                "returns_multibar": True, "trend_slope": True,
+                "vol_ratio": True, "atr_regime": True,
+                "range_position": True, "time_of_day": True,
+                "day_of_week": True,
+            }}
         cfg = base.with_overrides(over)
         path = parquet_path(data_dir, cfg.data.symbol, tf, cfg.data.source)
         if not path.exists():
