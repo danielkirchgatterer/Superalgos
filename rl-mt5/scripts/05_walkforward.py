@@ -38,6 +38,13 @@ def main() -> int:
                     help="Schritte je Fold und Seed (Standard: training.total_timesteps)")
     ap.add_argument("--seeds", type=int, nargs="*", default=None)
     ap.add_argument("--max-folds", type=int, default=None)
+    ap.add_argument("--min-holding", default=None,
+                    help="env.limits.min_holding, z. B. 48h. Bremst das "
+                         "Umschalten und damit die Kosten; die ueberwachte "
+                         "Messlatte verbessert sich damit deutlich.")
+    ap.add_argument("--tag", default=None,
+                    help="Suffix fuer das Modellverzeichnis, damit Laeufe mit "
+                         "verschiedener Bremse sich nicht ueberschreiben.")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
@@ -49,6 +56,8 @@ def main() -> int:
         overrides["timeframe"] = args.timeframe
     if args.profile:
         overrides["costs"] = {"profile": args.profile}
+    if args.min_holding is not None:
+        overrides["env"] = {"limits": {"min_holding": args.min_holding}}
     if overrides:
         base = base.with_overrides(overrides)
 
@@ -100,12 +109,14 @@ def main() -> int:
         print("#" * 112)
         rep = run_walk_forward(
             df, cfg, seeds=seeds,
-            out_dir=ROOT / cfg.run.artifacts_dir / "models" / "walkforward" / kind,
+            out_dir=(ROOT / cfg.run.artifacts_dir / "models" / "walkforward"
+                     / (f"{kind}_{args.tag}" if args.tag else kind)),
             quality_report=quality, total_timesteps=steps,
             max_folds=args.max_folds,
         )
         out = rep.to_json(ROOT / cfg.run.artifacts_dir / "reports"
-                          / f"walkforward_{cfg.timeframe}_{kind}.json")
+                          / (f"walkforward_{cfg.timeframe}_{kind}"
+                             + (f"_{args.tag}" if args.tag else "") + ".json"))
         print()
         print(rep.table())
         print()
