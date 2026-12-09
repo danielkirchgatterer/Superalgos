@@ -59,6 +59,14 @@ python scripts/06_leakage_audit.py --timeframe M15 M30 H1 H4 D1
 # 7) Policy als ONNX exportieren, mit Manifest und Paritaetsvorlage
 python scripts/07_export_onnx.py --timeframe H1 --reward penalized
 
+# 8) Kosten-Sensitivitaet: haelt der Vorteil bei doppeltem Spread?
+#    Trainiert nicht neu, misst die gewaehlten Modelle mit hoeheren Kosten.
+python scripts/08_spread_sensitivity.py --timeframe H1 --factors 1 2 3
+
+# 9) Derselbe Ablauf ueber mehrere Timeframes, dann der Vergleich
+python scripts/09_multi_tf.py --reuse          # nur vorhandene Berichte
+python scripts/09_multi_tf.py --timeframes M15 H1 H4 --steps 60000
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 
@@ -122,3 +130,7 @@ als JSON ab.
 - `docs/PLAN.md` — Projektplan mit Akzeptanzkriterien je Stufe
 - `docs/LEAKAGE_FINDINGS.md` — aktive Leakage-Prüfung, Findings und offene Risiken
 - `docs/DATA.md` — Datenqualitätsbefund der geladenen Historie
+- `docs/OVERFITTING.md` — Variantenzählung, deflationierte Sharpe, Standardfehler
+- `docs/PARITY.md` — die drei Paritätsebenen und der EMA-Vorlauf-Befund
+- `docs/RUNBOOK_DEMO_LIVE.md` — Freigabeliste, Demo- und Live-Stufen mit Abbruchkriterien
+- `docs/COSTS.md` — Kostenprofile mit Quellenangabe je Wert
