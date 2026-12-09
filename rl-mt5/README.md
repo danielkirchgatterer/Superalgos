@@ -78,6 +78,11 @@ python scripts/10_signal_check.py --timeframe H1 H4 D1 --horizons 1 6 24
 python scripts/11_supervised_baseline.py --timeframe H1 --features beide \
   --horizon 24 --min-holding 24h --thresholds 0 0.05 0.10
 
+# 12) Die Latte, an der alles zu lesen ist: welche Trefferquote muesste eine
+#     Strategie haben, um die Kosten zu decken? Zeigt auch, wie stark der
+#     feste USD-Spread das Ergebnis vom Kursniveau abhaengig macht.
+python scripts/12_breakeven.py --timeframe H1 H4 D1
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 

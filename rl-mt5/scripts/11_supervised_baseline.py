@@ -67,6 +67,8 @@ def main() -> int:
                     help="Vorhersagehorizont in Bars")
     ap.add_argument("--max-folds", type=int, default=12)
     ap.add_argument("--features", choices=["v1", "v2", "beide"], default="v1")
+    ap.add_argument("--profile", default=None,
+                    help="Kostenprofil, z. B. tickmill oder tickmill_relativ")
     ap.add_argument("--min-holding", default=None,
                     help="env.limits.min_holding, z. B. 6h")
     ap.add_argument("--kind", choices=["boosting", "logreg"], default="boosting")
@@ -89,6 +91,8 @@ def main() -> int:
         ov["features"] = {"set": dict(V2_SET)}
     if args.min_holding is not None:
         ov["env"] = {"limits": {"min_holding": args.min_holding}}
+    if args.profile:
+        ov["costs"] = {"profile": args.profile}
     if ov:
         base = base.with_overrides(ov)
 
@@ -256,8 +260,14 @@ def main() -> int:
         print("Vorsicht: diese Messlatte kennt keine Position und keinen")
         print("Drawdown; sie ist eine Diagnose, keine handelbare Strategie.")
 
+    # Timeframe, Horizont und Bremse muessen in den Dateinamen: sonst
+    # ueberschreibt der naechste Lauf den vorigen, und die Reihe, auf die
+    # es hier gerade ankommt, ist weg.
+    tfs = "-".join(args.timeframe)
+    mh = (str(args.min_holding).replace(" ", "") if args.min_holding else "0")
     ziel_datei = (ROOT / base.run.artifacts_dir / "reports"
-                  / f"supervised_{args.features}_{args.kind}.json")
+                  / f"supervised_{args.profile or base.costs.profile}_{tfs}"
+                    f"_{args.features}_{args.kind}_h{args.horizon}_mh{mh}.json")
     ziel_datei.parent.mkdir(parents=True, exist_ok=True)
     ziel_datei.write_text(json.dumps(alles, indent=2), encoding="utf-8")
     print(f"\nBericht: {ziel_datei}")

@@ -61,10 +61,24 @@ class CostModel:
         self.contract_size = float(profile.contract_size)
 
     # ------------------------------------------------------------- Spread
-    def spread_usd(self, *, stressed: bool = False) -> float:
+    def spread_usd(self, *, stressed: bool = False,
+                   price: float | None = None) -> float:
+        """Spread in USD je Einheit.
+
+        Im Modus ``bps`` haengt er vom Kurs ab; dann ist ``price`` Pflicht.
+        """
         s = self.p.spread
         if s.mode == "fixed_usd":
             value = float(s.typical_usd)
+        elif s.mode == "bps":
+            if price is None or not float(price) > 0.0:
+                raise ValueError(
+                    "spread.mode='bps' braucht den Kurs: spread_usd(price=...)."
+                )
+            value = float(price) * s.resolved_bps() / 10_000.0
+            if stressed:
+                value *= float(s.stress_multiplier)
+            return max(value, float(price) * float(s.min_bps) / 10_000.0)
         elif s.mode == "fixed_points":
             raise NotImplementedError(
                 "spread.mode='fixed_points' braucht die Point-Groesse des Symbols. "
@@ -101,11 +115,16 @@ class CostModel:
         units = volume * self.contract_size
 
         spread = spread_override_usd if spread_override_usd is not None \
-            else self.spread_usd(stressed=stressed)
+            else self.spread_usd(stressed=stressed, price=price)
         spread_cost = units * spread * 0.5
 
         slip = self.p.slippage
-        slip_cost = units * float(slip.usd_per_side) if slip.mode == "fixed_usd" else 0.0
+        if slip.mode == "fixed_usd":
+            slip_cost = units * float(slip.usd_per_side)
+        elif slip.mode == "bps":
+            slip_cost = units * float(price) * slip.resolved_bps_per_side() / 10_000.0
+        else:
+            slip_cost = 0.0
 
         com = self.p.commission
         if com.mode == "per_lot_per_side":

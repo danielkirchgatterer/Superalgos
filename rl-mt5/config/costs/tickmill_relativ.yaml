@@ -1,0 +1,67 @@
+# Tickmill BTCUSD (CFD, MT5) -- Spread und Slippage als Anteil des Kurses.
+#
+# WARUM DIESES PROFIL EXISTIERT
+# Die offizielle Quotierung ist ein USD-Betrag: 24,90 USD typischer Spread.
+# Als fester Betrag ueber den ganzen Datenzeitraum ist das falsch. Der Kurs
+# reicht von rund 4.000 (2017) bis 120.000 USD (2025); 24,90 USD sind dort
+# einmal 0,62 % und einmal 0,02 % des Nominals. Gemessen ueber die 24
+# Walk-Forward-Folds schwanken die Round-Trip-Kosten mit dem festen Betrag
+# um den Faktor 13 -- 0,46 % im Fold 2020-03 gegen 0,036 % im Fold 2024-11.
+# Kein Broker laesst den Spread bei 25 USD stehen, wenn sich der Kurs
+# verzehnfacht. Das feste Modell belastet die fruehen Folds also
+# systematisch zu stark und ist nur in einem engen Kursband gueltig.
+#
+# WAS HIER ANNAHME IST
+# Der Referenzkurs, zu dem die 24,90 USD quotiert waren, ist nicht
+# dokumentiert. Angesetzt ist der Kurs am Ende der Datenreihe, weil die
+# Quotierung aktuell ist. Faellt dieser Wert anders aus, skalieren alle
+# Kosten proportional -- das ist der empfindlichste Parameter dieses Profils.
+#
+# Recherchestand 2026-12-09. Quellen:
+#   https://www.tickmill.com/instruments/btcusd
+#   https://www.tickmill.com/instruments/cryptocurrencies
+#   CySEC-KID Kryptowaehrungen (Juni 2025)
+# STATUS je Wert: official | assumption | unverified
+# -> Vor Live-Einsatz mit scripts/06_symbol_spec.py gegen das eigene
+#    MT5-Terminal abgleichen (SymbolInfo). Das ist die einzig verbindliche Quelle.
+name: tickmill_relativ
+venue: cfd
+quote_currency: USD
+account_currency: USD
+
+contract_size: 1.0          # 1 Lot = 1 BTC                        [official]
+min_lot: 0.01               #                                      [official]
+lot_step: 0.01              #                                      [official]
+max_lot: 10.0               # Tickmill-Seite nennt 30, Drittquelle 10 -> konservativ [unverified]
+leverage: 200               #                                      [official]
+
+spread:
+  mode: bps                 # Anteil des Kurses in Basispunkten
+  typical_usd: 24.9         # "Typical Spread" Instrumentenseite    [official]
+  min_usd: 12.0             #                                       [official]
+  # 24,9 / 90000 * 10000 = 2,77 bp. Referenzkurs = Kurs am Ende der Reihe.
+  reference_price_usd: 90000.0  #                                   [assumption]
+  # Mindestspread, relativ: 12,0 / 90000 * 10000 = 1,33 bp
+  min_bps: 1.33             #                                       [assumption]
+  # Stressaufschlag: Spread weitet sich in Volatilitaet. Multiplikator wird
+  # angewandt, wenn |log_return| der Bar > stress_return_atr * ATR.
+  stress_multiplier: 3.0    #                                       [assumption]
+  stress_return_atr: 2.0    #                                       [assumption]
+
+commission:
+  mode: per_lot_per_side
+  usd_per_lot_per_side: 0.0 # Krypto laut KID kommissionsfrei        [official]
+
+slippage:
+  mode: bps
+  usd_per_side: 5.0         # keine belastbare Quelle gefunden       [assumption]
+  # 5,0 / 90000 * 10000 = 0,56 bp je Seite
+  reference_price_usd: 90000.0  #                                   [assumption]
+
+swap:
+  mode: percent_per_year    # percent_per_year | points_per_night | none
+  long_pct_per_year: 10.0   # 10 % p.a. auf Long, taeglich ab Tag 6  [official]
+  short_pct_per_year: 10.0  # offiziell nicht ausgewiesen -> Worst Case [assumption]
+  free_days: 5              # erste 5 Haltetage swapfrei (MT4/MT5)   [official]
+  triple_day: null          # fuer Krypto nicht belegt               [unverified]
+  rollover_hour_broker: 0   # Broker-Serverzeit (EET) Mitternacht    [assumption]

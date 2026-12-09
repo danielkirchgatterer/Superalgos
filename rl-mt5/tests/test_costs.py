@@ -83,3 +83,73 @@ def test_nullkosten_sind_erlaubt_und_setzen_den_handel_kostenfrei():
     assert p.slippage.usd_per_side == 0.0
     assert p.swap.long_pct_per_year == basis.swap.long_pct_per_year
     assert CostModel(p).transaction_cost(0.1, 50000.0).total == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Spread und Slippage als Anteil des Kurses
+# ---------------------------------------------------------------------------
+
+
+
+def test_relatives_profil_stimmt_am_referenzkurs_mit_dem_festen_ueberein():
+    """Die Kalibrierung ist nur dann sauber, wenn beide Modelle sich am
+    Referenzkurs treffen. Sonst waere der Wechsel eine verdeckte
+    Kostensenkung und kein Modellwechsel."""
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    fest = CostModel(base.with_overrides({"costs": {"profile": "tickmill"}}).cost_profile)
+    rel = CostModel(base.with_overrides({"costs": {"profile": "tickmill_relativ"}}).cost_profile)
+    ref = 90_000.0
+    a = fest.transaction_cost(0.1, ref).total
+    b = rel.transaction_cost(0.1, ref).total
+    assert a == pytest.approx(b, rel=1e-9), (a, b)
+
+
+def test_relative_kosten_sind_kursunabhaengig_in_prozent():
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    cm = CostModel(base.with_overrides({"costs": {"profile": "tickmill_relativ"}}).cost_profile)
+    anteile = [cm.transaction_cost(0.1, px).total / (0.1 * px)
+               for px in (4_000.0, 30_000.0, 120_000.0)]
+    assert anteile[0] == pytest.approx(anteile[1], rel=1e-9)
+    assert anteile[1] == pytest.approx(anteile[2], rel=1e-9)
+
+
+def test_festes_profil_ist_in_prozent_kursabhaengig():
+    """Die Gegenprobe: genau das ist der Mangel, den das relative Profil
+    behebt. Faktor 13 ueber den Kursbereich der Datenreihe."""
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    cm = CostModel(base.with_overrides({"costs": {"profile": "tickmill"}}).cost_profile)
+    tief = cm.transaction_cost(0.1, 8_000.0).total / (0.1 * 8_000.0)
+    hoch = cm.transaction_cost(0.1, 120_000.0).total / (0.1 * 120_000.0)
+    assert tief / hoch == pytest.approx(15.0, rel=0.01)
+
+
+def test_bps_modus_verlangt_den_kurs():
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    cm = CostModel(base.with_overrides({"costs": {"profile": "tickmill_relativ"}}).cost_profile)
+    with pytest.raises(ValueError, match="braucht den Kurs"):
+        cm.spread_usd()
+
+
+def test_bps_ohne_bps_und_ohne_referenzkurs_wird_abgelehnt():
+    from rlmt5.config import SpreadCfg
+    with pytest.raises(ValueError, match="reference_price_usd"):
+        SpreadCfg(mode="bps", typical_usd=24.9).resolved_bps()
+
+
+def test_stressaufschlag_wirkt_auch_relativ():
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    base = Config.load(None)
+    cm = CostModel(base.with_overrides({"costs": {"profile": "tickmill_relativ"}}).cost_profile)
+    px = 50_000.0
+    normal = cm.spread_usd(price=px)
+    stress = cm.spread_usd(price=px, stressed=True)
+    assert stress == pytest.approx(normal * 3.0, rel=1e-9)

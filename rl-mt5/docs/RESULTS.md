@@ -245,43 +245,68 @@ Close-zu-Close misst, mischt handelbares und nicht handelbares zusammen;
 Dass hier gerade kein Signal liegt, ist beruhigend: wäre die Lücke
 vorhersagbar, wäre das ein Leakage-Verdacht.
 
-### Die Kostenhürde, gerechnet
+### Die Kostenhürde, gerechnet — und ein Fehler darin
 
 Ein Trade gewinnt oder verliert im Mittel `m` (mittlere absolute Bewegung
-über den Horizont) und kostet `k`. Der Erwartungswert ist `m·(2p−1) − k`,
-also null bei
+über den Horizont) und kostet `k` je Round-Trip. Der Erwartungswert ist
+`m·(2p−1) − k`, also null bei
 
 ```
 p* = 0,5 + k / (2·m)
 ```
 
-Der Round-Trip kostet bei Tickmill 34,90 USD auf 1 BTC, das sind beim
-mittleren Kurs des Samples **0,074 %**. Die mittlere absolute Bewegung
-wächst mit der Wurzel des Horizonts, die Kosten nicht — deshalb sinkt die
-Hürde mit längerer Haltedauer:
+Die erste Fassung dieser Rechnung hier war falsch. Sie setzte `k` mit 0,074 %
+an — ein Wert, der zu keinem Kurs der Datenreihe passt. Nachgerechnet mit
+`scripts/12_breakeven.py`, das die Kosten je Bar aus dem Kostenmodell holt
+statt aus einem Durchschnittskurs:
 
-| TF | Horizont | mittl. Bewegung `m` | nötige Trefferquote `p*` |
-|---|---|---|---|
-| H1 | 1 Bar | 0,44 % | **58,4 %** |
-| H1 | 6 Bars | 1,09 % | 53,4 % |
-| H1 | 24 Bars | 2,31 % | 51,6 % |
-| H4 | 1 Bar | 1,07 % | 54,2 % |
-| H4 | 6 Bars | 2,31 % | 51,6 % |
-| H4 | 24 Bars | 4,62 % | 50,8 % |
-| D1 | 1 Bar | 2,31 % | 51,6 % |
-| D1 | 6 Bars | 6,17 % | 50,6 % |
-| D1 | 24 Bars | 12,33 % | 50,3 % |
+| TF | Horizont | `m` | `p*` (fester USD-Spread) | `p*` (relativer Spread) |
+|---|---|---|---|---|
+| H1 | 1 Bar | 0,44 % | **75,7 %** | 54,4 % |
+| H1 | 6 Bars | 1,08 % | 60,4 % | 51,8 % |
+| H1 | 24 Bars | 2,32 % | 54,8 % | 50,8 % |
+| H1 | 48 Bars | 3,34 % | 53,4 % | 50,6 % |
+| H1 | 96 Bars | 4,88 % | 52,3 % | 50,4 % |
+| H4 | 1 Bar | 0,88 % | 62,8 % | 52,2 % |
+| H4 | 24 Bars | 4,88 % | 52,3 % | 50,4 % |
+| D1 | 1 Bar | 2,31 % | 54,9 % | 50,8 % |
+| D1 | 24 Bars | 13,45 % | 50,8 % | 50,1 % |
 
-Das erklärt den Verlust des bisherigen Setups in einer Zeile: **auf H1 mit
-Horizont 1 Bar wären 58,4 % nötig, gemessen sind rund 56 %.** Der Agent
-handelte in die richtige Richtung — nur nicht weit genug, um den Spread zu
-bezahlen.
+Die beiden rechten Spalten unterscheiden sich um ein Vielfaches, und der
+Grund ist ein Mangel im Kostenmodell, nicht in den Daten.
 
-Eine Warnung zur Tabelle: die AUC ist nicht die Trefferquote. Sie ist die
-Rangwahrscheinlichkeit, dass ein Aufwärtsfall höher bewertet wird als ein
-Abwärtsfall. Für symmetrische Verteilungen liegen beide nah beieinander, aber
-die Gleichsetzung ist ein Näherungsschritt. Die Tabelle sagt, wo es sich zu
-messen lohnt — sie ist kein Ergebnis.
+### Der feste USD-Spread ist über diese Datenreihe nicht gültig
+
+Tickmill quotiert den Spread als festen Betrag: 24,90 USD. Angewandt auf
+eine Reihe, in der der Kurs von 4.000 auf 120.000 USD steigt, bedeutet
+derselbe Betrag einmal 0,62 % und einmal 0,02 % des Nominals. Über die
+Walk-Forward-Folds gemessen:
+
+| Fold | Testfenster | Median-Kurs | Round-Trip-Kosten | `p*` bei h=24 |
+|---|---|---|---|---|
+| 2 | 2019-12 … 2020-03 | 8.571 | **0,4203 %** | 60,8 % |
+| 4 | 2020-06 … 2020-08 | 9.623 | 0,3452 % | 62,4 % |
+| 7 | 2021-02 … 2021-05 | 55.570 | 0,0669 % | 51,0 % |
+| 19 | 2024-02 … 2024-05 | 64.252 | 0,0555 % | 51,2 % |
+| 22 | 2024-11 … 2025-02 | 97.458 | **0,0359 %** | 50,9 % |
+
+Faktor 12 zwischen dem teuersten und dem billigsten Fold, allein aus dem
+Kurs. Kein Broker lässt den Spread bei 25 USD stehen, wenn sich der Kurs
+verzehnfacht. Das feste Modell belastet die frühen Folds also systematisch
+zu stark — und die bisherigen Messungen liefen auf genau diesen Folds.
+
+`config/costs/tickmill_relativ.yaml` rechnet Spread und Slippage als Anteil
+des Kurses, abgeleitet aus dem offiziellen USD-Betrag und dem Kurs, zu dem
+er quotiert ist. **Am heutigen Kurs sind beide Profile identisch** — ein
+Test in `tests/test_costs.py` hält das fest. Der Wechsel senkt die Kosten
+für den Livebetrieb also um nichts; er korrigiert nur die Rückrechnung auf
+die Jahre mit niedrigem Kurs. Was er voraussetzt, ist der Referenzkurs der
+Quotierung, und der ist nicht dokumentiert: er steht als `[assumption]` im
+Profil und ist dessen empfindlichster Parameter.
+
+Ein zweiter Posten verdient dieselbe Skepsis. Von den 34,90 USD Round-Trip
+sind 10,00 USD Slippage, und die hat keine Quelle — 29 % der Kosten sind
+eine Annahme. Sie ist im Profil als solche markiert.
 
 ### Die überwachte Messlatte
 

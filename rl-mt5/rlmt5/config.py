@@ -206,11 +206,41 @@ class CostsRefCfg(_Base):
 
 
 class SpreadCfg(_Base):
-    mode: Literal["fixed_usd", "fixed_points", "from_data"] = "fixed_usd"
+    """Spread-Modell.
+
+    ``fixed_usd`` nimmt den Spread als festen USD-Betrag. Das ist nur in
+    einem engen Kursband richtig: der Kurs im Sample reicht von 4.000 bis
+    120.000 USD, und ein fester Betrag von 24,90 USD ist dort einmal 0,62 %
+    und einmal 0,02 % des Nominals. Das verzerrt jede Rechnung, die den
+    ganzen Zeitraum umfasst, systematisch gegen die Fruehjahre.
+
+    ``bps`` nimmt ihn als Anteil des Kurses, in Basispunkten. Das ist ueber
+    einen 30-fachen Kursbereich das plausiblere Modell -- ein Broker laesst
+    den Spread nicht bei 25 USD stehen, wenn der Kurs sich verzehnfacht.
+    Der Wert wird aus dem offiziellen USD-Spread und dem Kurs abgeleitet,
+    zu dem er quotiert war: ``bps = typical_usd / reference_price * 10000``.
+    Dieser Referenzkurs ist nicht dokumentiert und damit eine Annahme.
+    """
+
+    mode: Literal["fixed_usd", "bps", "fixed_points", "from_data"] = "fixed_usd"
     typical_usd: float = 25.0
     min_usd: float = 10.0
+    bps: float | None = None
+    reference_price_usd: float | None = None
+    min_bps: float = 0.0
     stress_multiplier: float = 1.0
     stress_return_atr: float = 2.0
+
+    def resolved_bps(self) -> float:
+        """Basispunkte, entweder direkt gesetzt oder aus USD und Referenzkurs."""
+        if self.bps is not None:
+            return float(self.bps)
+        if self.reference_price_usd:
+            return float(self.typical_usd) / float(self.reference_price_usd) * 10_000.0
+        raise ValueError(
+            "spread.mode='bps' braucht entweder 'bps' oder 'reference_price_usd', "
+            "damit der offizielle USD-Spread in einen Anteil umgerechnet werden kann."
+        )
 
 
 class CommissionCfg(_Base):
@@ -220,8 +250,26 @@ class CommissionCfg(_Base):
 
 
 class SlippageCfg(_Base):
-    mode: Literal["fixed_usd", "none"] = "none"
+    """Slippage je Seite. ``bps`` aus demselben Grund wie beim Spread.
+
+    Achtung: der USD-Wert hat keine belastbare Quelle und macht bei den
+    Standardwerten rund 29 % der Round-Trip-Kosten aus. Jede Aussage, die
+    an den Kosten haengt, haengt damit an einer Annahme.
+    """
+
+    mode: Literal["fixed_usd", "bps", "none"] = "none"
     usd_per_side: float = 0.0
+    bps_per_side: float | None = None
+    reference_price_usd: float | None = None
+
+    def resolved_bps_per_side(self) -> float:
+        if self.bps_per_side is not None:
+            return float(self.bps_per_side)
+        if self.reference_price_usd:
+            return float(self.usd_per_side) / float(self.reference_price_usd) * 10_000.0
+        raise ValueError(
+            "slippage.mode='bps' braucht 'bps_per_side' oder 'reference_price_usd'."
+        )
 
 
 class SwapCfg(_Base):
