@@ -511,6 +511,21 @@ Die Kostenformel erklärt die kostendominierte Ecke und die Richtung. Sie
 erklärt nicht, warum genau 6 Bars gewinnen; das kann die Auswahl aus vier
 Werten sein.
 
+### Die Gegenprobe zum Kostenmodell
+
+Dieselbe Variante, dieselben 24 Folds, nur das Kostenmodell getauscht —
+Horizont 24, Bremse 24 Bars:
+
+| Schwelle | fester USD-Spread | relativer Spread | Differenz |
+|---|---|---|---|
+| 0,00 | −1,12 | −0,48 | +0,64 |
+| 0,10 | −0,13 | +0,23 | +0,36 |
+| 0,15 | −0,23 | +0,29 | +0,52 |
+
+Die Kosten je Fold fallen dabei von 238 auf 81 USD. Der Effekt ist also
+isoliert und reproduzierbar: er kommt allein aus dem Kostenmodell, nicht aus
+anderen Folds, anderen Features oder einem anderen Modell.
+
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
 1. **Die Variantenzahl.** `scripts/13_overfitting_report.py` zählt 23
