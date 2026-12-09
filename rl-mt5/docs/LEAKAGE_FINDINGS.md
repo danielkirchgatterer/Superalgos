@@ -228,6 +228,31 @@ letzten drei Auswertungen, was das Zufallsmaximum auf +2,92 senkt.
 `warn_sharpe_se` schreibt den Standardfehler des konkreten Fensters ins Log.
 Ausführlich in `docs/OVERFITTING.md`.
 
+## Befund 20 (gefunden beim Bau von P6)
+
+### 20. Der EA rechnete den MACD auf einer zu kurzen Reihe
+
+Kein Leakage, aber derselbe Fehlertyp: eine stille Abweichung, die keinen
+Fehler auslöst. Der erste Ende-zu-Ende-Paritätstest riss mit 168 Bars
+Vorlauf 51 von 500 Beobachtungen, größte Abweichung 3.7e-04 auf
+`macd_hist_atr`. Alle Formeln waren richtig — zu kurz war die Reihe.
+
+ATR, RSI, Bollinger, SMA-Abstand und Volumen-Z-Score vergessen ihren
+Startwert nach `periode` Bars vollständig. Der EMA im MACD nicht: sein
+Einfluss klingt nur mit `(1-alpha)^n` ab. Python rechnet auf gut 80.000
+Bars, der EA holte `RL_WARMUP_BARS + RL_WINDOW + 16` = 176. Damit hätte der
+EA im Strategy Tester und im Livebetrieb eine andere Beobachtung gebildet
+als die, auf der die Policy trainiert wurde.
+
+Behoben: `ema_convergence_bars` berechnet den Vorlauf aus der Abklingrate
+(484 Bars bei den Standardperioden), `RLBuildObservation` verweigert jede
+Beobachtung mit zu wenig Vorlauf, `write_parity_csv` erzwingt ihn. Nach dem
+Fix: 0 von 500 Beobachtungen außer Toleranz, größte Abweichung 1.2e-07.
+Zwei Tests kürzen den Vorlauf künstlich und belegen, dass der Fehlschlag
+auch gemeldet wird.
+
+Vollständig in `docs/PARITY.md`.
+
 ## Der ausführbare Audit
 
 `scripts/06_leakage_audit.py` fährt acht Prüfungen auf den **echten** Daten

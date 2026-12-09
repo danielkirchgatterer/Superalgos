@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -418,6 +419,48 @@ class ResolvedFeatures:
         longest = max(self.atr, self.rsi, self.macd_slow + self.macd_signal,
                       self.bollinger, self.sma_dist, self.volume_z)
         return longest + self.window
+
+    @property
+    def ema_convergence_bars(self) -> int:
+        """Vorlauf, nach dem der EMA-Startwert keine Rolle mehr spielt.
+
+        Wilder-Indikatoren (ATR, RSI) und SMA-basierte (Bollinger, SMA-Abstand,
+        Volumen-Z) haben ein endliches Gedaechtnis: nach ``periode`` Bars ist
+        der Startwert vollstaendig aus der Rechnung heraus. Der EMA hat das
+        nicht. Mit ``y[0] = x[0]`` und ``alpha = 2/(p+1)`` klingt der Einfluss
+        des Startwerts nur geometrisch ab, mit ``(1-alpha)**n``, und ist
+        mathematisch nie exakt null.
+
+        Praktisch heisst das: Python rechnet den MACD auf der gesamten
+        Historie (hier gut 80.000 Bars), der EA im Strategy Tester oder im
+        Livebetrieb dagegen auf dem Fenster, das ``CopyRates`` liefert. Sind
+        diese Fenster unterschiedlich lang, unterscheiden sich MACD-Linie und
+        Histogramm -- ohne Fehlermeldung, nur als stille Abweichung in der
+        Beobachtung. Gemessen mit 168 Bars Vorlauf: 1.9e-06 auf ``macd_atr``,
+        was in der Beobachtung nach ATR-Normierung auf 3.7e-04 anwaechst und
+        die Paritaetsschwelle von 1e-05 reisst.
+
+        Zurueckgegeben wird die Summe der Konvergenzlaengen beider Stufen der
+        MACD-Kette (Preis-EMA und Signal-EMA auf der MACD-Linie) bei einer
+        Zieltoleranz von 1e-12 -- eine konservative Obergrenze, weil beide
+        Stufen gleichzeitig starten und ihre Fehler nicht addieren.
+        """
+        ziel = 1e-12
+        bedarf = 0
+        for periode in (self.macd_slow, self.macd_signal):
+            alpha = 2.0 / (periode + 1.0)
+            bedarf += int(math.ceil(math.log(ziel) / math.log(1.0 - alpha)))
+        return bedarf
+
+    @property
+    def mql5_bars_needed(self) -> int:
+        """Bars, die MQL5 mindestens braucht, um Python zu reproduzieren.
+
+        Warmup (laengstes Indikatorfenster + Rollfenster) plus die
+        EMA-Konvergenz. Weniger als das liefert eine andere Beobachtung als
+        Python, auch wenn jede einzelne Formel stimmt.
+        """
+        return self.warmup_bars + self.ema_convergence_bars
 
 
 @dataclass(frozen=True)

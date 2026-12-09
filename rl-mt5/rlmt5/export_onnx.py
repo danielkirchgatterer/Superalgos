@@ -240,6 +240,77 @@ def reference_vectors(
     return out
 
 
+def write_parity_csv(
+    df, refs: list[dict], out_bars: Path, out_expect: Path, *,
+    index_offset: int, lookback: int | None = None, resolved=None,
+) -> tuple[Path, Path]:
+    """Referenzdaten als CSV, damit MQL5 sie ohne JSON-Parser liest.
+
+    Zwei Dateien, weil der Paritaetstest im Strategy Tester auf BROKERBARS
+    laeuft. Deren Kurse weichen von Binance ab -- ein Test, der die Bars aus
+    dem Chart nimmt, wuerde also Datenunterschiede messen und nicht die
+    Formel. Darum liefert ``<name>.bars.csv`` genau die Bars mit, auf denen
+    Python gerechnet hat, inklusive Volumen (``volume_z`` braucht es).
+
+    ``<name>.expect.csv`` enthaelt je Referenzbar die erwartete Beobachtung
+    und Aktion, mit Zeilennummern bezogen auf ``bars.csv``. Weicht der EA ab,
+    liegt es an der Formel, nicht an den Daten.
+
+    ``index_offset`` ist der Index der ersten Dataset-Bar im ``df``, damit die
+    Bar-Indizes der Referenzvektoren richtig umgerechnet werden.
+
+    ``lookback`` ist die Zahl der Bars, die vor der ersten Referenzbar
+    mitgeliefert werden. Wird ``resolved`` uebergeben, wird der Wert gegen
+    ``mql5_bars_needed`` geprueft und notfalls angehoben. Das ist kein
+    Komfort, sondern eine Lehre aus einem Fehlschlag: mit 168 Bars Vorlauf
+    rissen 51 von 500 Beobachtungen die Paritaetsschwelle, weil der EMA im
+    MACD kein endliches Gedaechtnis hat und Python auf der ganzen Historie
+    rechnet. Ein zu kurzer Vorlauf misst dann den Abschnitt der Reihe und
+    nicht die Formel.
+    """
+    out_bars.parent.mkdir(parents=True, exist_ok=True)
+    if not refs:
+        raise ValueError("Keine Referenzvektoren.")
+
+    if resolved is not None:
+        # Fenster als Sicherheitsmarge: RLBuildObservation prueft gegen
+        # RL_BARS_NEEDED, und das soll nicht auf Kante stehen.
+        minimum = resolved.mql5_bars_needed + resolved.window
+        if lookback is None or lookback < minimum:
+            lookback = minimum
+    if lookback is None:
+        raise ValueError("lookback oder resolved muss angegeben werden.")
+
+    erste = min(int(r["bar_index"]) for r in refs) + index_offset
+    letzte = max(int(r["bar_index"]) for r in refs) + index_offset
+    lo = erste - lookback
+    if lo < 0:
+        raise ValueError(
+            f"Nur {erste} Bars vor der ersten Referenzbar verfuegbar, "
+            f"benoetigt werden {lookback}. Ein stillschweigend gekuerzter "
+            f"Vorlauf wuerde Abweichungen im MACD erzeugen, die wie ein "
+            f"Formelfehler aussehen."
+        )
+
+    sub = df.iloc[lo:letzte + 1]
+    zeilen = ["time;open;high;low;close;volume"]
+    for t, row in sub.iterrows():
+        zeilen.append(
+            f"{t:%Y.%m.%d %H:%M};{row['open']:.10g};{row['high']:.10g};"
+            f"{row['low']:.10g};{row['close']:.10g};{row['volume']:.10g}"
+        )
+    out_bars.write_text("\n".join(zeilen) + "\n", encoding="utf-8")
+
+    n_obs = len(refs[0]["observation"])
+    zeilen = ["row;action;" + ";".join(f"obs{k}" for k in range(n_obs))]
+    for r in refs:
+        row = int(r["bar_index"]) + index_offset - lo
+        werte = ";".join(f"{x:.10g}" for x in r["observation"])
+        zeilen.append(f"{row};{int(r['action'])};{werte}")
+    out_expect.write_text("\n".join(zeilen) + "\n", encoding="utf-8")
+    return out_bars, out_expect
+
+
 def write_manifest(model, cfg, dataset, onnx_path: Path | str, *,
                    opset: int = 15) -> ExportManifest:
     res = cfg.resolved

@@ -28,6 +28,7 @@ from rlmt5.export_onnx import (
     assert_single_file,
     export_policy,
     reference_vectors,
+    write_parity_csv,
     verify_onnx,
     write_manifest,
 )
@@ -112,10 +113,20 @@ def main() -> int:
     mpath = manifest.to_json(out_dir / f"{name}.manifest.json")
 
     mqh = out_dir / "RLScaler.mqh"
-    scaler.to_mqh(mqh)
+    scaler.to_mqh(mqh, resolved=cfg.resolved.features,
+                  window=cfg.resolved.features.window)
 
     n_ref = cfg.export.parity.reference_bars
     refs = reference_vectors(model, val_ds, cfg, n=n_ref)
+    # Fuer MQL5 zusaetzlich als CSV, mit den Bars, auf denen Python gerechnet
+    # hat. Im Strategy Tester liegen Brokerbars vor; wer die Formel pruefen
+    # will, darf nicht die Datenunterschiede mitmessen.
+    bars_csv, expect_csv = write_parity_csv(
+        df, refs,
+        out_dir / f"{name}.bars.csv", out_dir / f"{name}.expect.csv",
+        index_offset=val_rng.start,
+        resolved=cfg.resolved.features,
+    )
     ppath = out_dir / f"{name}.parity.json"
     ppath.write_text(json.dumps({
         "manifest": manifest.model_file,
@@ -149,6 +160,8 @@ def main() -> int:
     print(f"  Manifest          {mpath.name}")
     print(f"  Scaler-Header     {mqh.name}")
     print(f"  Paritaetsvorlage  {ppath.name} ({len(refs)} Vektoren)")
+    print(f"  fuer MQL5         {bars_csv.name} ({sum(1 for _ in bars_csv.open())-1} Bars), "
+          f"{expect_csv.name}")
     print(f"  ONNX vs. PyTorch  max. Abweichung {diff:.3g}, "
           f"{mism} abweichende Aktionen (Toleranz 1e-5 / 0)")
     print()

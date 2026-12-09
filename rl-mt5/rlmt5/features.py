@@ -238,14 +238,53 @@ class FeatureScaler:
             fit_end=d.get("fit_end"),
         )
 
-    def to_mqh(self, path: str | Path, array_name: str = "ScalerCenter") -> Path:
-        """Scaler als MQL5-Include schreiben (Konstanten-Arrays)."""
+    def to_mqh(
+        self,
+        path: str | Path,
+        array_name: str = "ScalerCenter",
+        *,
+        resolved=None,
+        window: int | None = None,
+    ) -> Path:
+        """Scaler und Perioden als MQL5-Include schreiben.
+
+        Die Perioden gehoeren hierher und nicht in den EA-Quelltext: sie
+        muessen zur exportierten Policy passen. Wer sie im EA von Hand
+        pflegt, bekommt nach einem Training mit anderer Konfiguration eine
+        andere Beobachtung und damit andere Aktionen -- ohne Fehlermeldung.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         center = ", ".join(f"{x:.10g}" for x in self.center)
         scale = ", ".join(f"{x:.10g}" for x in self.scale)
         names = ", ".join(f'"{c}"' for c in self.columns)
         clip = "0.0" if self.clip_sigma is None else f"{self.clip_sigma:.10g}"
+
+        periods = ""
+        if resolved is not None:
+            periods = f"""
+// Perioden der exportierten Policy. Muessen zum Manifest passen.
+#define RL_PERIOD_ATR          {resolved.atr}
+#define RL_PERIOD_RSI          {resolved.rsi}
+#define RL_PERIOD_MACD_FAST    {resolved.macd_fast}
+#define RL_PERIOD_MACD_SLOW    {resolved.macd_slow}
+#define RL_PERIOD_MACD_SIGNAL  {resolved.macd_signal}
+#define RL_PERIOD_BOLLINGER    {resolved.bollinger}
+#define RL_BOLLINGER_STD       {resolved.bollinger_std:.10g}
+#define RL_PERIOD_SMA_DIST     {resolved.sma_dist}
+#define RL_PERIOD_VOLUME_Z     {resolved.volume_z}
+#define RL_WARMUP_BARS         {resolved.warmup_bars}
+#define RL_WINDOW              {window if window is not None else resolved.window}
+
+// Vorlauf, nach dem der EMA-Startwert keine Rolle mehr spielt. Der EMA hat
+// kein endliches Gedaechtnis: Python rechnet den MACD auf der gesamten
+// Historie, MQL5 nur auf dem Fenster von CopyRates. Ist dieses Fenster zu
+// kurz, weichen MACD-Linie und Histogramm ab -- ohne Fehlermeldung.
+// Siehe ResolvedFeatures.ema_convergence_bars und docs/PARITY.md.
+#define RL_EMA_WARMUP          {resolved.ema_convergence_bars}
+#define RL_BARS_NEEDED         {resolved.mql5_bars_needed}
+"""
+
         body = f"""//+------------------------------------------------------------------+
 //| Automatisch erzeugt von rlmt5.features.FeatureScaler.to_mqh      |
 //| Fit-Zeitraum: {self.fit_start} .. {self.fit_end}
@@ -254,7 +293,7 @@ class FeatureScaler:
 //+------------------------------------------------------------------+
 #define RL_FEATURE_COUNT {len(self.columns)}
 #define RL_CLIP_SIGMA    {clip}
-
+{periods}
 const string RLFeatureNames[RL_FEATURE_COUNT] = {{{names}}};
 const double {array_name}[RL_FEATURE_COUNT]   = {{{center}}};
 const double ScalerScale[RL_FEATURE_COUNT]    = {{{scale}}};
