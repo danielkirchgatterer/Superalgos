@@ -77,21 +77,46 @@ nur 5 bis 9 Stunden hält.
 Der Agent hat einen höheren Drawdown als Buy-and-Hold bei negativer Rendite.
 Es gibt keine Kennzahl, in der er besser abschneidet.
 
-## Kosten-Sensitivität
+## Kosten-Sensitivität, gemessen
 
-`scripts/08_spread_sensitivity.py` misst die gewählten Modelle auf denselben
-Testfenstern mit 1-, 2- und 3-fachem Spread und Slippage. Ergebnis: der
-Verlust vergrößert sich etwa proportional zur Zahl der Trades. Da schon bei
-den angesetzten Kosten kein Vorteil besteht, ist das keine zusätzliche
-Erkenntnis, sondern eine Bestätigung der Ursache.
+`scripts/08_spread_sensitivity.py` misst die vom Walk-Forward gewählten
+Modelle auf denselben Testfenstern erneut, nur mit anderen Kosten. Nicht neu
+trainiert — dieselben Modelle, dieselben Fenster, 24 Folds.
 
-Die Gegenrichtung ist aussagekräftiger und steht in der Tabelle oben als
-Brutto-Rendite: ohne Transaktionskosten läge der Agent bei +0,1 bis +1,6 %
-je 90 Tage, Buy-and-Hold bei +2,2 %. Auch kostenfrei wäre das keine
-Strategie. Diese Brutto-Werte sind aus Netto plus Kosten gerechnet
-(bezogen auf 10.000 USD Startkapital, ohne Zinseszins); der gemessene
-Null-Kosten-Lauf steht in `artifacts/reports/spread_sensitivity_H1.json`
-unter Faktor 0.
+| Variante | Faktor | Agent Sharpe | B&H Sharpe | Agent Rend. | > B&H | positiv |
+|---|---|---|---|---|---|---|
+| pnl | **0×** | −0,00 | +1,02 | −0,15 % | 12/24 | 11/24 |
+| pnl | 1× | −2,17 | +1,00 | −7,13 % | 3/24 | 3/24 |
+| pnl | 2× | −3,96 | +0,98 | −15,75 % | 2/24 | 2/24 |
+| pnl | 3× | −5,90 | +0,96 | −24,20 % | 2/24 | 2/24 |
+| diff_sharpe | **0×** | +0,16 | +1,02 | +0,10 % | 11/24 | 12/24 |
+| diff_sharpe | 1× | −1,19 | +1,00 | −4,39 % | 3/24 | 7/24 |
+| diff_sharpe | 2× | −2,54 | +0,98 | −10,00 % | 1/24 | 3/24 |
+| diff_sharpe | 3× | −4,02 | +0,96 | −13,97 % | 1/24 | 1/24 |
+| penalized | **0×** | +0,61 | +1,02 | +1,58 % | 11/24 | 17/24 |
+| penalized | 1× | −1,50 | +1,00 | −5,38 % | 5/24 | 4/24 |
+| penalized | 2× | −3,50 | +0,98 | −11,64 % | 2/24 | 2/24 |
+| penalized | 3× | −5,60 | +0,96 | −16,54 % | 0/24 | 1/24 |
+
+Faktor 0 setzt Spread, Slippage und Kommission auf null; der Swap bleibt
+stehen, weil er an der Haltedauer hängt und nicht am Handel. Die gemessenen
+Null-Kosten-Renditen (−0,15 %, +0,10 %, +1,58 %) stimmen auf zwei
+Nachkommastellen mit den oben aus Netto plus Kosten gerechneten
+Brutto-Werten überein.
+
+### Der Null-Kosten-Lauf sagt mehr als die Kostenfrage
+
+Ohne jede Transaktionskosten schlägt der Agent Buy-and-Hold in **11 bis 12
+von 24 Folds** — also genau Münzwurf. Positiv ist er in 11 bis 17 von 24.
+
+Das verschiebt die Diagnose. "Das Signal ist kleiner als die Kosten" wäre
+noch Hoffnung: dann müsste man nur die Kosten senken oder seltener handeln.
+Die Messung sagt etwas Härteres: **auch ohne Kosten erkennt das Modell keine
+Richtung, die Buy-and-Hold überlegen wäre.** Die Kosten machen das Ergebnis
+nur deutlich sichtbar, sie verursachen es nicht.
+
+Für die Konsequenzen heißt das: seltener handeln (Punkt 2 unten) senkt den
+Verlust, erzeugt aber keinen Vorteil. Der Hebel liegt bei den Merkmalen.
 
 ## Overfitting-Bilanz
 
@@ -137,12 +162,16 @@ Nach dieser Diagnose — Signal kleiner als Kosten — in dieser Reihenfolge:
    größere Bewegung. Läuft gerade.
 2. **Handelsfrequenz hart begrenzen.** Nicht über die Reward-Strafe, sondern
    über eine Mindesthaltedauer im Environment. 145 Trades je 90 Tage sind
-   bei diesem Spread nicht tragbar.
+   bei diesem Spread nicht tragbar. Das senkt den Verlust, erzeugt aber
+   keinen Vorteil — siehe der Null-Kosten-Lauf.
 3. **Positionsgröße nach Signalstärke.** Der Logit-Abstand ist vorhanden,
    wird aber nur als Totzone genutzt. Große Positionen bei hoher
    Überzeugung, kleine bei geringer, ändern das Kosten-Nutzen-Verhältnis.
 4. **Andere Merkmale.** Die aktuellen zehn sind Standardindikatoren auf
-   Preis und Volumen. Was sie erkennen, erkennen alle.
+   Preis und Volumen. Was sie erkennen, erkennen alle. Nach dem
+   Null-Kosten-Lauf ist das der eigentliche Hebel und nicht die Nummer vier
+   auf der Liste: ohne Merkmale, die mehr sehen, ändern die Punkte 1 bis 3
+   nur die Verlusthöhe.
 5. **Ein Broker mit niedrigerem Spread.** Tickmill liegt bei 24,90 USD. Das
    ist nicht ungewöhnlich für Krypto-CFD, aber es ist die Hürde.
 
