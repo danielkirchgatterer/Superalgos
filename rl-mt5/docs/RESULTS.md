@@ -331,6 +331,51 @@ Trades heißt weniger Verlust. Das ist dieselbe Kostendiagnose, nur ohne RL —
 und es bestätigt die Hürdentabelle an der Stelle, an der sie das Scheitern
 vorhersagt.
 
+### Die Dosis-Wirkung: es sind die Kosten, und sie sind steuerbar
+
+Wenn die Kostenhürde die Erklärung ist, dann muss sich das Ergebnis
+verbessern, sobald weniger gehandelt wird — und zwar in einer geordneten
+Reihe, nicht an einem Punkt. Das ist eine Vorhersage mit Richtung, also
+prüfbar. Gemessen mit `scripts/11_supervised_baseline.py`, festes
+Kostenmodell, 12 Folds, Merkmalssatz v1+v2, boosting, Schwelle 0:
+
+| Horizont | Mindesthaltedauer | mittl. Haltedauer | Trades | Kosten | Sharpe |
+|---|---|---|---|---|---|
+| 1 Bar (H1, nur v1, 4 Folds) | keine | — | 208 | 739 USD | **−21,68** |
+| 1 Bar (H4) | 1 Bar | 2,3 | 212 | 749 USD | −2,32 |
+| 6 Bars (H1) | 6 Bars | 10,8 | 188 | 663 USD | −1,36 |
+| 24 Bars (H1) | 24 Bars | 30,5 | 66 | 231 USD | −0,83 |
+| 48 Bars (H1) | 48 Bars | 55,6 | 36 | 126 USD | **+0,02** |
+
+Die Reihe ist monoton, über fast drei Größenordnungen im Sharpe, und sie
+kreuzt die Null bei 48 Bars Haltedauer. Buy-and-Hold liegt auf diesen Folds
+bei +0,21.
+
+Das ist die Bestätigung der Kostendiagnose, und es ist eine stärkere Form von
+Beleg als ein einzelner guter Wert: eine vorhergesagte Richtung, die über
+eine geordnete Parameterreihe hält. Die erste Zeile ist nicht streng
+vergleichbar — sie wurde auf 4 Folds und nur mit dem ersten Merkmalssatz
+gemessen — die übrigen vier sind es.
+
+**Was es nicht ist: ein Ergebnis.** +0,02 bei einem Standardfehler von ±2,01
+je Fold ist von Null nicht zu unterscheiden. Und die Schwellenstaffel auf
+demselben Punkt zeigt, wie leicht man sich hier täuscht:
+
+| Schwelle | Trades | Kosten | Sharpe |
+|---|---|---|---|
+| 0,00 | 66 | 231 USD | −0,83 |
+| 0,10 | 62 | 221 USD | −0,34 |
+| 0,15 | 44 | 159 USD | **−0,23** |
+| 0,20 | 28 | 101 USD | −0,65 |
+| 0,25 | 16 | 56 USD | −0,80 |
+| 0,30 | 6 | 21 USD | −0,36 |
+
+Hier ist nichts monoton. Der beste Wert liegt in der Mitte, und bei 6 Trades
+je Fenster ist ohnehin nur noch Rauschen zu messen. Wer aus dieser Spalte den
+Maximalwert nimmt und als Ergebnis ausgibt, meldet die Zahl der Versuche und
+nicht die Qualität der Strategie. Die Haltedauer-Reihe darüber trägt, die
+Schwellen-Reihe hier trägt nicht.
+
 ## Overfitting-Bilanz
 
 | | |
