@@ -87,6 +87,12 @@ def main() -> int:
     ap.add_argument("--sets", nargs="*", default=["v1", "v2", "beide"],
                     choices=["v1", "v2", "beide"])
     ap.add_argument("--max-folds", type=int, default=8)
+    ap.add_argument("--min-train", type=int, default=500,
+                    help="Mindestzeilen je Trainingsfenster. D1 hat bei "
+                         "18 Monaten Training nur rund 540 Bars und faellt "
+                         "mit dem Standardwert strukturell heraus.")
+    ap.add_argument("--min-test", type=int, default=200,
+                    help="Mindestzeilen je Testfenster")
     ap.add_argument("--max-train", type=int, default=40000,
                     help="Zeilen je Trainingsfenster (Deckel gegen Laufzeit)")
     args = ap.parse_args()
@@ -160,7 +166,7 @@ def main() -> int:
                         mtr = np.isfinite(Xtr).all(axis=1) & gueltig_ziel[tr]
                         Xte, yte = X_voll[te], y_voll[te]
                         mte = np.isfinite(Xte).all(axis=1) & gueltig_ziel[te]
-                        if mtr.sum() < 500 or mte.sum() < 200:
+                        if mtr.sum() < args.min_train or mte.sum() < args.min_test:
                             continue
                         Xtr, ytr = Xtr[mtr], ytr[mtr]
                         Xte, yte = Xte[mte], yte[mte]

@@ -194,6 +194,118 @@ Diese Berichte tragen das Budget nicht im JSON, weil das Feld erst danach
 eingeführt wurde. `scripts/09_multi_tf.py` weist das aus, statt gleiche
 Läufe für ungleiche zu halten.
 
+## Woran es liegt: Information ist da, sie deckt den Spread nicht
+
+Nach dem Null-Kosten-Lauf blieb eine offene Frage. Wenn der Agent auch ohne
+Kosten nur Münzwurf gegen Buy-and-Hold spielt, liegt es dann daran, dass in
+den Features keine Information steckt — oder daran, dass PPO sie nicht
+findet? Die Frage ist wichtig, weil die Antworten in entgegengesetzte
+Richtungen zeigen: im ersten Fall ist mehr Training sinnlos, im zweiten
+nicht.
+
+`scripts/10_signal_check.py` trennt sie. Statt PPO zu trainieren wird je
+Walk-Forward-Fenster ein Klassifikator auf das Vorzeichen des Returns über
+`h` Bars gefittet — Scaler strikt train-only, Trainingsfenster um `h` Bars
+gekürzt, damit das Ziel nicht ins Training ragt — und genau einmal auf dem
+Testfenster gemessen. Kennzahl ist die ROC-AUC. 0,500 heißt kein Signal.
+
+### Das Signal ist echt
+
+Auf H1 über 8 Folds, Ziel Open(i+1) → Open(i+2):
+
+| Merkmalssatz | Modell | AUC Median | Folds > 0,50 |
+|---|---|---|---|
+| v1 (10 Standard) | logreg | 0,5565 | 8/8 |
+| v1 (10 Standard) | boosting | 0,5620 | 8/8 |
+| v1+v2 (20) | logreg | 0,5597 | 8/8 |
+| **v1+v2 (20)** | **boosting** | **0,5632** | **8/8** |
+
+Ein Permutationstest sichert das ab. Wird das Ziel innerhalb des Fensters
+gemischt, die Features bleiben wie sie sind, fällt die AUC über 10 Folds auf
+0,5041 (Streuung 0,0200). Echt gemessen: 0,5611 (Streuung 0,0231). Die
+Differenz von +0,0569 sind **5,9 Standardfehler, in 10 von 10 Folds**.
+
+In den Features steckt also Information. Mehr Training war nicht deshalb
+sinnlos, weil nichts da ist.
+
+### Ein Nebenbefund zur Zieldefinition
+
+Dieselbe Messung auf drei Ziele:
+
+| Ziel | AUC Median |
+|---|---|
+| Close(i) → Close(i+1) | 0,5631 |
+| Open(i+1) → Open(i+2) | 0,5691 |
+| **Close(i) → Open(i+1)** (nur die Eröffnungslücke) | **0,4953** |
+
+Die Eröffnungslücke trägt kein Signal. Das ist der Teil der Bewegung, der
+zwischen Entscheidung und Fill liegt und deshalb nicht handelbar ist. Wer
+Close-zu-Close misst, mischt handelbares und nicht handelbares zusammen;
+`tradeable_target` in `rlmt5/supervised.py` zielt deshalb auf Open-zu-Open.
+Dass hier gerade kein Signal liegt, ist beruhigend: wäre die Lücke
+vorhersagbar, wäre das ein Leakage-Verdacht.
+
+### Die Kostenhürde, gerechnet
+
+Ein Trade gewinnt oder verliert im Mittel `m` (mittlere absolute Bewegung
+über den Horizont) und kostet `k`. Der Erwartungswert ist `m·(2p−1) − k`,
+also null bei
+
+```
+p* = 0,5 + k / (2·m)
+```
+
+Der Round-Trip kostet bei Tickmill 34,90 USD auf 1 BTC, das sind beim
+mittleren Kurs des Samples **0,074 %**. Die mittlere absolute Bewegung
+wächst mit der Wurzel des Horizonts, die Kosten nicht — deshalb sinkt die
+Hürde mit längerer Haltedauer:
+
+| TF | Horizont | mittl. Bewegung `m` | nötige Trefferquote `p*` |
+|---|---|---|---|
+| H1 | 1 Bar | 0,44 % | **58,4 %** |
+| H1 | 6 Bars | 1,09 % | 53,4 % |
+| H1 | 24 Bars | 2,31 % | 51,6 % |
+| H4 | 1 Bar | 1,07 % | 54,2 % |
+| H4 | 6 Bars | 2,31 % | 51,6 % |
+| H4 | 24 Bars | 4,62 % | 50,8 % |
+| D1 | 1 Bar | 2,31 % | 51,6 % |
+| D1 | 6 Bars | 6,17 % | 50,6 % |
+| D1 | 24 Bars | 12,33 % | 50,3 % |
+
+Das erklärt den Verlust des bisherigen Setups in einer Zeile: **auf H1 mit
+Horizont 1 Bar wären 58,4 % nötig, gemessen sind rund 56 %.** Der Agent
+handelte in die richtige Richtung — nur nicht weit genug, um den Spread zu
+bezahlen.
+
+Eine Warnung zur Tabelle: die AUC ist nicht die Trefferquote. Sie ist die
+Rangwahrscheinlichkeit, dass ein Aufwärtsfall höher bewertet wird als ein
+Abwärtsfall. Für symmetrische Verteilungen liegen beide nah beieinander, aber
+die Gleichsetzung ist ein Näherungsschritt. Die Tabelle sagt, wo es sich zu
+messen lohnt — sie ist kein Ergebnis.
+
+### Die überwachte Messlatte
+
+`scripts/11_supervised_baseline.py` schließt die Lücke: derselbe
+Klassifikator läuft als Policy durch dasselbe `TradingEnv`, mit denselben
+Kosten, Fills und Kennzahlen. Er sieht nur die letzte Bar des Fensters und
+kennt keine Position, keinen Drawdown und keine Haltedauer — es ist keine
+Strategie, sondern eine Diagnose. Ist auch er negativ, reicht die
+Information nicht für den Spread, und kein Lernverfahren ändert das. Ist er
+positiv und PPO nicht, schöpft PPO nicht aus, was da ist.
+
+Erste Messung, H1, Horizont 1 Bar, 4 Folds, Satz v1, boosting:
+
+| Schwelle | Sharpe | Rendite | Trades | Kosten | > B&H |
+|---|---|---|---|---|---|
+| 0,00 | −21,68 | −26,06 % | 831 | 2.957 USD | 0/4 |
+| 0,10 | −12,38 | −5,93 % | 238 | 851 USD | 0/4 |
+
+Train-AUC 0,634, also hat das Modell im Training etwas gelernt. Netto ist es
+tief negativ, und die Richtung der Schwelle ist aussagekräftig: weniger
+Trades heißt weniger Verlust. Das ist dieselbe Kostendiagnose, nur ohne RL —
+und es bestätigt die Hürdentabelle an der Stelle, an der sie das Scheitern
+vorhersagt.
+
 ## Overfitting-Bilanz
 
 | | |

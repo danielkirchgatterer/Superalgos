@@ -46,6 +46,7 @@ from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import build_dataset, segments_from_report
 from rlmt5.features import FeatureScaler, compute_features
 from rlmt5.splits import walk_forward_folds
+from rlmt5.experiment_log import ExperimentEntry, ExperimentLog
 from rlmt5.supervised import evaluate_classifier, fit_classifier, tradeable_target
 
 V2_SET = {
@@ -75,6 +76,7 @@ def main() -> int:
     log = logging.getLogger("supervised")
 
     base = Config.load(args.config)
+    exp_log = ExperimentLog(ROOT / base.run.artifacts_dir / "experiments.jsonl")
     ov: dict = {}
     if args.features == "v2":
         satz = dict(V2_SET)
@@ -157,6 +159,7 @@ def main() -> int:
                 m = evaluate_classifier(res, test, cfg, threshold=t)
                 je_schwelle[t].append({
                     "fold": fold.number, "sharpe": m.sharpe,
+                    "test_bars": fold.test.end - fold.test.start,
                     "net_return": m.net_return, "n_trades": m.n_trades,
                     "avg_holding_bars": m.avg_holding_bars,
                     "total_costs": m.total_costs,
@@ -182,6 +185,18 @@ def main() -> int:
                   f"{np.median(tr):>8.0f}{np.nanmedian(hd):>11.1f}"
                   f"{np.median(ko):>8.0f}${int((s>bs).sum()):>5}/{len(z):<2}"
                   f"{int((r>0).sum()):>6}/{len(z):<2}{np.median(auc):>9.3f}")
+            for x in z:
+                e = ExperimentEntry.from_config(
+                    cfg, kind="supervised", n_observations=x.get("test_bars"),
+                    note=f"{tf}/{args.kind}/{args.features} h={args.horizon} "
+                         f"min_hold={cfg.resolved.env.min_holding} "
+                         f"thr={t:.2f} Fold {x.get('fold')}",
+                )
+                e.sharpe = x.get("sharpe")
+                e.net_return = x.get("net_return")
+                e.max_drawdown = x.get("max_drawdown")
+                e.n_trades = x.get("n_trades")
+                exp_log.append(e)
             alles.append({
                 "timeframe": tf, "threshold": t, "features": args.features,
                 "model": args.kind, "horizon": args.horizon,

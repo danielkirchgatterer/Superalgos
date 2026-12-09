@@ -67,6 +67,17 @@ python scripts/08_spread_sensitivity.py --timeframe H1 --factors 1 2 3
 python scripts/09_multi_tf.py --reuse          # nur vorhandene Berichte
 python scripts/09_multi_tf.py --timeframes M15 H1 H4 --steps 60000
 
+# 10) Vortest vor jedem weiteren Training: steckt in den Features ueberhaupt
+#     Information ueber die Richtung? ROC-AUC je Walk-Forward-Fenster.
+#     Kostet Minuten statt Stunden und beantwortet die Vorfrage.
+python scripts/10_signal_check.py --timeframe H1 H4 D1 --horizons 1 6 24
+
+# 11) Messlatte fuer PPO: ein Klassifikator als Policy im echten Env, mit
+#     denselben Kosten. Ist er negativ, reicht die Information nicht fuer
+#     den Spread. Ist er positiv und PPO nicht, schoepft PPO nicht aus.
+python scripts/11_supervised_baseline.py --timeframe H1 --features beide \
+  --horizon 24 --min-holding 24h --thresholds 0 0.05 0.10
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 
