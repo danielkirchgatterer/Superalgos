@@ -83,6 +83,15 @@ python scripts/11_supervised_baseline.py --timeframe H1 --features beide \
 #     feste USD-Spread das Ergebnis vom Kursniveau abhaengig macht.
 python scripts/12_breakeven.py --timeframe H1 H4 D1
 
+# 13) Overfitting-Bilanz: wie viele Varianten wurden geprueft, und haelt der
+#     beste Wert das aus?
+python scripts/13_overfitting_report.py --kind supervised
+
+# 14) Der gesperrte Out-of-Sample-Block. EINMAL verwendbar. --dry-run zeigt,
+#     welcher Block und welche Variante gemessen wuerden, ohne etwas zu
+#     verbrauchen. Erst mit --unlock wird gemessen.
+python scripts/14_final_oos.py --dry-run
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 
