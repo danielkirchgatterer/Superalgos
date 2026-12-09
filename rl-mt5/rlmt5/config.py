@@ -158,6 +158,15 @@ class EnvCfg(_Base):
 class CostsRefCfg(_Base):
     profile: str = "tickmill"
 
+    # Stressfaktoren fuer die Sensitivitaetsanalyse. Ein Vorteil, der bei
+    # doppeltem Spread verschwindet, ist keiner: der angesetzte Spread ist
+    # eine Annahme, der echte weitet sich in genau den Momenten, in denen
+    # ein Modell handeln will. Die Faktoren gehen in den Fingerprint ein,
+    # damit ein Stresslauf nicht als eigenstaendiges Ergebnis durchgeht.
+    spread_multiplier: float = Field(1.0, gt=0.0)
+    slippage_multiplier: float = Field(1.0, gt=0.0)
+    commission_multiplier: float = Field(1.0, ge=0.0)
+
 
 class SpreadCfg(_Base):
     mode: Literal["fixed_usd", "fixed_points", "from_data"] = "fixed_usd"
@@ -373,7 +382,19 @@ class Config(_Base):
 
     @property
     def cost_profile(self) -> CostProfile:
-        return CostProfile.load(self.costs.profile)
+        p = CostProfile.load(self.costs.profile)
+        m = self.costs
+        if (m.spread_multiplier, m.slippage_multiplier,
+                m.commission_multiplier) == (1.0, 1.0, 1.0):
+            return p
+        d = p.model_dump(mode="json")
+        d["name"] = f"{p.name}_s{m.spread_multiplier:g}"
+        d["spread"]["typical_usd"] *= m.spread_multiplier
+        d["spread"]["min_usd"] *= m.spread_multiplier
+        d["slippage"]["usd_per_side"] *= m.slippage_multiplier
+        d["commission"]["usd_per_lot_per_side"] *= m.commission_multiplier
+        d["commission"]["pct_per_side"] *= m.commission_multiplier
+        return CostProfile.model_validate(d)
 
     @property
     def resolved(self) -> "Resolved":

@@ -1,0 +1,142 @@
+# Runbook: Demo und Live
+
+Dieses Dokument ist eine Checkliste mit Abbruchkriterien, kein Zeitplan. Jede
+Stufe hat Bedingungen, die vorher erfuellt sein muessen, und Bedingungen, bei
+denen abgeschaltet wird. Beides ist vorher festzulegen -- nachher findet man
+immer einen Grund weiterzumachen.
+
+## Stufe 0: Freigabe fuer die Demo
+
+Alle Punkte muessen erfuellt sein. Ein nicht erfuellter Punkt ist kein
+"spaeter nachholen", sondern ein Stopp.
+
+| # | Bedingung | Pruefung | Status |
+|---|---|---|---|
+| 0.1 | Walk-Forward ueber alle Folds gerechnet, nicht nur einen Ausschnitt | `artifacts/reports/walkforward_<TF>_<reward>.json`, `summary.n_folds` | offen |
+| 0.2 | Agent schlaegt Buy-and-Hold nach Kosten in der Mehrheit der Folds | `folds_beating_buy_hold > n_folds/2` | **nicht erfuellt** |
+| 0.3 | Agent schlaegt das 95-Prozent-Quantil der Zufallspolicy in der Mehrheit der Folds | `folds_beating_random_p95` | offen |
+| 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/05_walkforward.py`, Abschnitt Overfitting | **nicht erfuellt** (0.657 bei 3 Varianten) |
+| 0.5 | Vorteil haelt bei doppeltem Spread | `scripts/08_spread_sensitivity.py` | **nicht erfuellt** |
+| 0.6 | Leakage-Audit ohne Befund der Stufe "fehler" | `scripts/06_leakage_audit.py` | offen |
+| 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt |
+| 0.8 | Paritaet Ebene 3 (MetaEditor, Strategy Tester) gruen | `mql5/RLParityTest.mq5` | **offen** |
+| 0.9 | Walk-Forward auf Broker-Bars wiederholt, nicht nur auf Binance-Daten | `scripts/01_fetch_data.py --source mt5` | **offen** |
+| 0.10 | Gesperrter OOS-Block genau einmal gemessen, danach wieder gesperrt | `walkforward.final_oos.locked` | offen |
+
+Stand heute ist 0.2 nicht erfuellt: auf den bisher gerechneten Folds schlaegt
+kein Agent Buy-and-Hold. Damit ist Stufe 1 nicht freigegeben. Der Rest dieses
+Dokuments beschreibt, was gelten wuerde, wenn sich das aendert.
+
+## Stufe 1: Demo
+
+**Zweck.** Pruefen, ob der EA technisch tut, was er soll -- nicht, ob die
+Strategie Geld verdient. Dafuer ist die Demo zu kurz.
+
+**Dauer.** Bis zur ersten der beiden Bedingungen: mindestens 20 Signale ODER
+vier Wochen. 20 Signale sind dabei das Minimum, nicht das Ziel; bei H1 und
+einem Agenten mit wenigen Trades koennen vier Wochen zu wenige Signale
+liefern. Dann laeuft die Demo weiter.
+
+**Was 20 Signale aussagen.** Nichts ueber Rentabilitaet. Der Standardfehler
+der Sharpe bei 20 Trades liegt bei etwa 0.22 pro Trade-Einheit; ein
+gemessener Vorteil von 0.5 ist damit nicht von Null zu unterscheiden. Die
+Demo prueft Mechanik, nicht Ertrag.
+
+**Einstellungen.**
+
+| Input | Wert | Grund |
+|---|---|---|
+| `InpUseRiskPercent` | false | fixes Lot wie im Training |
+| `InpLots` | 0.10 | wie `env.position.lots` im Training |
+| `InpMaxDrawdownPct` | 10.0 | Demo, aber Logik muss getestet werden |
+| `InpMaxSpreadUsd` | 2x `spread.typical_usd` des Profils | darueber wird nicht gehandelt |
+| `InpMaxHoldingBars` | wie `resolved.env.max_holding` | sonst andere Haltedauer als trainiert |
+| `InpMinLogitGap` | wie beim Export dokumentiert | Totzone gegen Flattern |
+| `InpVerbose` | true | jede Entscheidung ins Log |
+| `InpMagic` | eigene Nummer, nicht geteilt | Trennung von anderen EAs |
+
+**Taeglich zu pruefen.**
+
+1. Jede Entscheidung im Log plausibel: Aktion, Logit-Abstand, Spread.
+2. Kein `uebersprungen`-Grund haeuft sich (zu wenige Bars, Spread zu hoch).
+3. Keine Position laenger offen als `InpMaxHoldingBars`.
+4. Keine Position ausserhalb von Long/Flat/Short 0.10.
+5. Slippage je Trade mitschreiben und gegen `slippage.usd_per_side` des
+   Profils halten.
+
+**Woechentlich zu pruefen.**
+
+1. Realisierte Kosten je Trade gegen die angesetzten. Weichen sie um mehr als
+   50 Prozent ab, ist das Kostenprofil falsch und der Walk-Forward muss mit
+   korrigierten Werten wiederholt werden.
+2. Spread-Verteilung aufzeichnen. Liegt der Median deutlich ueber
+   `typical_usd`, gilt dasselbe.
+3. Verteilung der Aktionen gegen die im Backtest. Handelt der EA deutlich
+   haeufiger oder seltener, stimmt die Beobachtung nicht -- Paritaet erneut
+   pruefen.
+
+**Abbruch der Demo.**
+
+* Eine Abweichung in der Beobachtung gegenueber Python ueber 1e-4.
+* Mehr als drei technische Fehler im Log (Modell nicht geladen, CopyRates
+  fehlgeschlagen, Order abgelehnt).
+* Aktionsverteilung weicht deutlich vom Backtest ab.
+* Realisierte Kosten mehr als 50 Prozent ueber den angesetzten.
+
+Bei Abbruch nicht nachjustieren und weiterlaufen lassen. Ursache finden,
+Walk-Forward wiederholen, Stufe 0 erneut durchgehen.
+
+## Stufe 2: Live mit reduzierter Groesse
+
+**Voraussetzung.** Stufe 1 ohne Abbruch beendet, und:
+
+* mindestens 20 Signale gesehen,
+* Beobachtungsparitaet im Livebetrieb bestaetigt,
+* realisierte Kosten innerhalb von 50 Prozent der angesetzten,
+* Stufe 0 erneut durchgegangen, diesmal mit den gemessenen Kosten.
+
+**Groesse.** 10 bis 25 Prozent der geplanten. Bei 0.10 Lot geplant heisst das
+0.01 bis 0.025 Lot -- `min_lot` des Profils ist 0.01, also praktisch 0.01.
+Ist `min_lot` groesser als 25 Prozent der geplanten Groesse, ist eine
+reduzierte Live-Stufe nicht moeglich; dann bleibt die Demo laenger laufen.
+
+**Harte Limits.**
+
+| Limit | Wert | Wirkung |
+|---|---|---|
+| `InpMaxDrawdownPct` | 5.0 | EA stoppt und schliesst, `InpCloseOnDdStop=true` |
+| Taegliches Verlustlimit | 2 Prozent des Kontos | manuell, EA deckt es nicht ab |
+| Maximale Zahl offener Positionen | 1 | ergibt sich aus Long/Flat/Short |
+| Woechentliche Kontrolle | Pflicht | sonst abschalten |
+
+Das taegliche Verlustlimit deckt der EA nicht ab: er kennt nur den Drawdown
+gegen das Equity-Hoch. Wer es braucht, prueft es manuell oder ergaenzt es.
+Das hier nicht zu verschweigen ist wichtiger, als es zu behaupten.
+
+**Abschalten, wenn.**
+
+* Drawdown-Stopp greift.
+* Der Agent liegt nach 50 Trades hinter Buy-and-Hold im gleichen Zeitraum.
+* Mehr als zwei Wochen ohne Signal, obwohl der Backtest Signale erwarten
+  liesse.
+* Der Broker aendert Spread, Kommission oder Swap-Modell.
+
+## Stufe 3: Vergroesserung
+
+Nicht vor 100 Live-Trades. Bei 100 Trades liegt der Standardfehler der Sharpe
+pro Trade noch bei etwa 0.10; ein gemessener Vorteil unter 0.2 ist damit
+nicht belegt. Vergroesserung in Schritten von maximal einer Verdoppelung, und
+nach jedem Schritt vier Wochen beobachten.
+
+## Was dieses Runbook nicht leistet
+
+* Es macht keine Strategie aus einem Modell, das Buy-and-Hold nicht schlaegt.
+  Stufe 0.2 ist der Punkt, an dem das entschieden wird.
+* Es ersetzt keinen Walk-Forward auf Broker-Daten. Die Trainingsdaten kommen
+  von Binance (Spot, echtes Handelsvolumen), gehandelt wird ein CFD mit
+  Tick-Volumen. Mindestens `volume_z` verhaelt sich dort anders. Das ist in
+  `docs/LEAKAGE_FINDINGS.md` als offenes Risiko gefuehrt und vor Stufe 1 zu
+  klaeren.
+* Es prueft nicht, ob der Broker den EA erlaubt. FTMO und aehnliche Anbieter
+  haben Regeln zu Haltedauer, Wochenenden und Handelsfrequenz, die das
+  Environment nicht modelliert.
