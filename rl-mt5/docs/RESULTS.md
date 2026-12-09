@@ -384,6 +384,45 @@ Maximalwert nimmt und als Ergebnis ausgibt, meldet die Zahl der Versuche und
 nicht die Qualität der Strategie. Die Haltedauer-Reihe darüber trägt, die
 Schwellen-Reihe hier trägt nicht.
 
+### Die Ablation: es ist nicht nur die Bremse
+
+Zwei Dinge wurden gleichzeitig verändert — der Vorhersagehorizont und die
+Mindesthaltedauer. Ohne Trennung wäre nicht klar, welches wirkt. Also derselbe
+Lauf mit kurzem Horizont, aber gleicher Bremse:
+
+| Horizont | Bremse | Train-AUC | Sharpe bei Schwelle 0 / 0,10 / 0,15 |
+|---|---|---|---|
+| 1 Bar | 24 Bars | 0,651 | −2,90 / −1,79 / −0,54 |
+| **24 Bars** | 24 Bars | **0,821** | **−0,83 / −0,34 / −0,23** |
+
+Beide Zeilen handeln gleich oft und zahlen etwa gleich viel. Der Unterschied
+liegt am Ziel: wer auf eine Bar voraus trainiert und dann 24 Bars halten muss,
+hält etwas, worauf er nicht trainiert hat. Die Zieldefinition muss zur
+Haltedauer passen — das ist nicht dasselbe wie weniger handeln, und beide
+Hebel wirken getrennt.
+
+### D1 ist mit diesen Daten nicht messbar
+
+Der Timeframe mit der niedrigsten Kostenhürde ist auch der mit den wenigsten
+Daten. 9,3 Jahre BTC ergeben 3.385 Tagesbars; ein Trainingsfenster von 18
+Monaten sind 540 Zeilen, nach Warmup 158, und ein Testfenster 90. Der
+Signaltest fiel mit den Standard-Mindestwerten (500 Trainings-, 200
+Testzeilen) deshalb stillschweigend ganz heraus — ein Mangel, der erst
+auffiel, als die Tabelle leer blieb. Mit gesenkten Mindestwerten erzwungen:
+
+| Satz | Horizont | Modell | AUC Median | AUC min | AUC max |
+|---|---|---|---|---|---|
+| v1 | 1 | logreg | 0,5363 | 0,4863 | 0,5843 |
+| v1 | 6 | boosting | 0,5825 | 0,2489 | 0,6991 |
+| v1 | 24 | logreg | 0,4431 | **0,0000** | **0,8923** |
+
+Die Mediane sehen brauchbar aus, die Spannen entlarven sie: bei 60 bis 90
+Testzeilen schwankt die AUC von 0,00 bis 0,91. Das sind keine Messwerte,
+sondern Rauschen mit Dezimalstellen. **Für D1 ist die Frage mit diesem
+Datenbestand nicht entscheidbar** — nicht negativ, sondern unbeantwortbar.
+Wer sie beantworten will, braucht Tagesdaten über mehrere Jahrzehnte, und die
+gibt es für BTC nicht.
+
 ## Overfitting-Bilanz
 
 | | |
