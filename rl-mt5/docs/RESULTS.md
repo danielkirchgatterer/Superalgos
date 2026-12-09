@@ -526,6 +526,25 @@ Die Kosten je Fold fallen dabei von 238 auf 81 USD. Der Effekt ist also
 isoliert und reproduzierbar: er kommt allein aus dem Kostenmodell, nicht aus
 anderen Folds, anderen Features oder einem anderen Modell.
 
+### Ein Vergleich, der nicht sauber ist
+
+Der Purge-Abstand zwischen den Fenstern ist gleich dem Warmup, und der Warmup
+hängt vom Merkmalssatz ab: 128 Bars bei v1, 382 bei v1+v2. Damit verschieben
+sich die Foldgrenzen, sobald der Satz wechselt — und mit ihnen der Benchmark.
+Gemessen auf denselben 24 Folds nominell, aber tatsächlich auf verschobenen
+Fenstern:
+
+| Satz | Purge | Buy-and-Hold Sharpe |
+|---|---|---|
+| v1 (10) | 128 | +1,01 |
+| v1+v2 (20) | 382 | +0,38 |
+
+Agent-Sharpes zwischen den beiden Sätzen sind deshalb **nicht direkt
+vergleichbar**. Wer v1 bei +0,10 und v1+v2 bei +1,45 nebeneinanderstellt,
+vergleicht auch zwei verschiedene Zeitfenster. Innerhalb eines Satzes sind die
+Vergleiche sauber; der Satzwechsel braucht entweder einen festen Purge für
+beide oder den Vergleich gegen den jeweils eigenen Benchmark.
+
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
 1. **Die Variantenzahl.** `scripts/13_overfitting_report.py` zählt 23
