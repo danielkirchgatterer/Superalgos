@@ -545,6 +545,52 @@ vergleicht auch zwei verschiedene Zeitfenster. Innerhalb eines Satzes sind die
 Vergleiche sauber; der Satzwechsel braucht entweder einen festen Purge für
 beide oder den Vergleich gegen den jeweils eigenen Benchmark.
 
+### Der Stresstest: der Vorteil hält eine Verdoppelung aus, keine Verdreifachung
+
+Dieselbe Variante, dieselben 24 Folds, nur Spread und Slippage multipliziert:
+
+| Faktor | Round-Trip | Kosten/Fold | Sharpe | B&H | > B&H | positiv |
+|---|---|---|---|---|---|---|
+| 1× | 0,039 % | 260 USD | **+1,45** | +0,38 | 14/24 | 18/24 |
+| 2× | 0,078 % | 520 USD | +0,61 | +0,38 | 13/24 | 14/24 |
+| 3× | 0,113 % | 781 USD | −0,03 | +0,37 | 9/24 | 11/24 |
+| 5× | 0,194 % | 1.301 USD | −1,47 | +0,36 | 6/24 | 4/24 |
+
+Die Reihe ist fast perfekt linear: aus den Punkten 1× bis 3× wären bei 5×
+−1,54 vorhergesagt, gemessen sind −1,47. Über alle vier Punkte R² = 0,9983,
+Steigung −0,72 Sharpe je Kostenfaktor, **Nulldurchgang bei Faktor 2,94**.
+
+Das ist mehr als ein Stresstest: es bestätigt das Kostenmodell quantitativ.
+Der Sharpe hängt linear an den Kosten, mit der Steigung, die die Formel
+erwartet. Praktisch heißt es: solange der tatsächliche Round-Trip unter etwa
+0,11 % des Nominals bleibt, trägt der Befund. Gegen die angesetzten 0,039 %
+ist das ein knapp dreifacher Puffer — und 10 der 34,90 USD sind eine
+unbelegte Slippage-Annahme.
+
+### Die beiden Modellgegenproben
+
+| Variante | Train-AUC | Sharpe | eigener B&H | > B&H | positiv |
+|---|---|---|---|---|---|
+| v1+v2, boosting | 0,767 | **+1,45** | +0,38 | 14/24 | 18/24 |
+| v1+v2, logreg | 0,580 | +0,74 | +0,38 | 13/24 | 14/24 |
+| v1 allein, boosting | 0,703 | +0,15 | **+1,01** | 10/24 | 13/24 |
+
+**Die Modellart hält der Befund aus.** Logistische Regression, also ein rein
+lineares Modell ohne Wechselwirkungen, findet dieselbe Richtung bei etwa
+halber Höhe. Ein Effekt, der nur mit Gradient Boosting auftritt, wäre
+verdächtig; dieser nicht.
+
+**Der Merkmalssatz nicht.** v1 allein liegt bei +0,15 gegen seinen eigenen
+Benchmark von +1,01 — deutlich schlechter als Buy-and-Hold, in 10 von 24
+Folds besser. Da die Benchmarks wegen des unterschiedlichen Purge
+auseinanderliegen, ist der Vergleich der Agentenwerte untereinander nicht
+sauber; der Vergleich jeder Zeile gegen den eigenen Benchmark ist es. Und der
+sagt: **der zweite Merkmalssatz trägt den Befund, nicht der erste.**
+
+Daraus folgt eine konkrete Konsequenz für die Lieferung: die zehn neuen
+Features müssen nach MQL5, sonst ist dieser Befund nicht handelbar. Der Export
+ist bis dahin absichtlich gesperrt (`assert_features_portable`).
+
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
 1. **Die Variantenzahl.** `scripts/13_overfitting_report.py` zählt 23
