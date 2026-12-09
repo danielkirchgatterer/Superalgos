@@ -471,6 +471,36 @@ lag es bei 48 Bars, weil nur die Kostenbremse zählte. Mit realistischen Kosten
 liegt es bei 6 Bars, weil dort das Signal am stärksten ist und die Kosten es
 nicht mehr auffressen. Beides folgt aus derselben Formel.
 
+### Die Horizontreihe unter realistischen Kosten
+
+Alle neun Kombinationen, dieselben 24 Folds:
+
+| Horizont | Bremse | Schwelle | Sharpe | Trades | Kosten | > B&H | positiv |
+|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0,00 | −1,82 | 794 | 983 USD | 7/24 | 7/24 |
+| 1 | 0 | 0,10 | +0,37 | 189 | 132 USD | 10/24 | 13/24 |
+| 1 | 0 | 0,15 | +0,10 | 31 | 26 USD | 13/24 | 12/24 |
+| **6** | **6** | **0,00** | **+1,45** | 214 | 260 USD | 14/24 | 18/24 |
+| **6** | **6** | **0,10** | **+1,23** | 162 | 201 USD | 12/24 | 15/24 |
+| 6 | 6 | 0,15 | +0,51 | 90 | 125 USD | 11/24 | 15/24 |
+| 24 | 24 | 0,00 | −0,48 | 67 | 81 USD | 9/24 | 10/24 |
+| 24 | 24 | 0,10 | +0,23 | 66 | 81 USD | 10/24 | 14/24 |
+| 24 | 24 | 0,15 | +0,29 | 50 | 60 USD | 13/24 | 13/24 |
+
+Horizont 6 liegt bei allen drei Schwellen vorn, und das ist mehr wert als der
+Spitzenwert allein: der Vorteil hängt nicht an der Schwelle, über die er
+gefunden wurde.
+
+Die Form der Reihe hat sich gegenüber dem festen Kostenmodell geändert, und
+das ist kein Widerspruch, sondern dieselbe Formel. Unter zu hohen Kosten
+zählte nur die Kostenbremse, also stieg das Ergebnis monoton mit der
+Haltedauer bis 48 Bars. Unter realistischen Kosten gibt es ein Optimum im
+Inneren: bei 1 Bar frisst der Spread bei 794 Trades das Signal, bei 24 Bars
+ist das Signal zu schwach geworden. Dazwischen liegt das Maximum. Eine
+vorhergesagte innere Lösung an der vorhergesagten Stelle ist ein Beleg —
+aber es ist ein Punkt, nicht eine Reihe, und damit schwächer als die monotone
+Reihe davor.
+
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
 1. **Die Variantenzahl.** `scripts/13_overfitting_report.py` zählt 23
