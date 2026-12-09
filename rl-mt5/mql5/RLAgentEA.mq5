@@ -39,6 +39,7 @@ input group "Schutzgrenzen"
 input double InpMaxDrawdownPct = 35.0;     // Stopp bei diesem Rueckgang vom Hoechststand
 input double InpMaxSpreadUsd   = 60.0;     // Kein Handel ueber diesem Spread
 input int    InpMaxHoldingBars = 336;      // Zwangsschliessung nach so vielen Bars
+input int    InpMinHoldingBars = -1;       // Mindesthaltedauer; -1 = Wert aus dem Training
 input bool   InpCloseOnDdStop  = true;     // Bei Drawdown-Stopp Position schliessen
 
 input group "Technik"
@@ -74,6 +75,25 @@ int OnInit()
                   EnumToString(Period()), EnumToString(want));
       return INIT_FAILED;
    }
+
+   // Haltedauer-Grenzen gegen das Training pruefen. Sie sind keine
+   // Bedienparameter: wer sie anders setzt, handelt eine andere Strategie als
+   // die gemessene. Abweichungen werden deshalb genannt, nicht verschwiegen.
+   if(InpMaxHoldingBars != RL_MAX_HOLDING)
+      PrintFormat("WARNUNG: InpMaxHoldingBars=%d, trainiert wurde mit %d. "
+                  "Die Beobachtung enthaelt die normierte Haltedauer, also "
+                  "aendert das die Eingaben der Policy.",
+                  InpMaxHoldingBars, RL_MAX_HOLDING);
+   int min_halten_init = (InpMinHoldingBars >= 0) ? InpMinHoldingBars
+                                                  : RL_MIN_HOLDING;
+   if(min_halten_init != RL_MIN_HOLDING)
+      PrintFormat("WARNUNG: Mindesthaltedauer %d Bars, trainiert wurde mit %d. "
+                  "Niedriger heisst mehr Trades und mehr Kosten als im "
+                  "Backtest gemessen.",
+                  min_halten_init, RL_MIN_HOLDING);
+   else
+      PrintFormat("Haltedauer: mindestens %d, hoechstens %d Bars (wie trainiert).",
+                  RL_MIN_HOLDING, RL_MAX_HOLDING);
 
    g_onnx = OnnxCreate(InpModelFile, ONNX_DEFAULT);
    if(g_onnx == INVALID_HANDLE)
@@ -343,6 +363,21 @@ void OnTick()
       PrintFormat("Haltedauer %d Bars erreicht, Position wird geschlossen.",
                   g_bars_in_pos);
       CloseAll("Haltedauer");
+      return;
+   }
+
+   // Mindesthaltedauer. Reihenfolge wie in env.py: die Zwangsschliessung
+   // ueber InpMaxHoldingBars hat Vorrang und ist oben schon abgehandelt;
+   // erst danach bremst die Mindesthaltedauer einen Wechsel. Sie ist kein
+   // Bedienkomfort, sondern Teil der trainierten Politik -- sie bremst die
+   // Transaktionskosten, und ohne sie handelt der EA eine andere Strategie
+   // als die, die gemessen wurde.
+   int min_halten = (InpMinHoldingBars >= 0) ? InpMinHoldingBars : RL_MIN_HOLDING;
+   if(min_halten > 0 && pos_lots != 0.0 && g_bars_in_pos < min_halten)
+   {
+      if(InpVerbose)
+         PrintFormat("Mindesthaltedauer %d von %d Bars. Position bleibt.",
+                     g_bars_in_pos, min_halten);
       return;
    }
 

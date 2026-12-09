@@ -57,7 +57,8 @@ def gebaut(tmp_path_factory):
         to_mqh = FeatureScaler.to_mqh
 
     header = out / "RLScaler.mqh"
-    _Eins.to_mqh(_Eins(), header, resolved=cfg.resolved.features, window=8)
+    _Eins.to_mqh(_Eins(), header, resolved=cfg.resolved.features, window=8,
+                 env=cfg.resolved.env)
 
     r = subprocess.run(
         ["bash", str(HARNESS / "build.sh"), str(header), str(out)],
@@ -251,7 +252,8 @@ def test_comparison_catches_a_broken_formula(tmp_path, beschreibung, alt, neu):
         scale=np.full(len(FEATURE_ORDER), streuung), columns=list(FEATURE_ORDER),
         clip_sigma=cfg.features.clip.sigma, fit_rows=0,
     )
-    scaler.to_mqh(header, resolved=cfg.resolved.features, window=8)
+    scaler.to_mqh(header, resolved=cfg.resolved.features, window=8,
+                  env=cfg.resolved.env)
 
     # Mit der verfaelschten .mqh bauen.
     r = subprocess.run(

@@ -124,7 +124,8 @@ def main() -> int:
 
     mqh = out_dir / "RLScaler.mqh"
     scaler.to_mqh(mqh, resolved=cfg.resolved.features,
-                  window=cfg.resolved.features.window)
+                  window=cfg.resolved.features.window,
+                  env=cfg.resolved.env)
 
     n_ref = cfg.export.parity.reference_bars
     refs = reference_vectors(model, val_ds, cfg, n=n_ref)

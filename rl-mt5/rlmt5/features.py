@@ -338,6 +338,7 @@ class FeatureScaler:
         *,
         resolved=None,
         window: int | None = None,
+        env=None,
     ) -> Path:
         """Scaler und Perioden als MQL5-Include schreiben.
 
@@ -377,6 +378,20 @@ class FeatureScaler:
 #define RL_EMA_WARMUP          {resolved.ema_convergence_bars}
 #define RL_BARS_NEEDED         {resolved.mql5_bars_needed}
 """
+
+        limits = ""
+        if env is not None:
+            # Haltedauer-Grenzen gehoeren zur trainierten Politik, nicht zur
+            # Bedienung. Die Mindesthaltedauer ist der Hebel, der die Kosten
+            # bremst: wer sie im EA anders setzt als im Training, handelt eine
+            # andere Strategie -- und zwar genau die, die im Backtest verloren
+            # hat. Der EA prueft seine Eingaben dagegen.
+            limits = f"""
+#define RL_MIN_HOLDING         {env.min_holding}
+#define RL_MAX_HOLDING         {env.max_holding}
+"""
+
+        periods = periods + limits if resolved is not None else periods
 
         body = f"""//+------------------------------------------------------------------+
 //| Automatisch erzeugt von rlmt5.features.FeatureScaler.to_mqh      |

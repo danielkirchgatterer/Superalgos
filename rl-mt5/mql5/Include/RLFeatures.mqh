@@ -31,6 +31,10 @@
 #error "RLScaler.mqh ist zu alt: RL_BARS_NEEDED fehlt. Mit scripts/07_export_onnx.py neu exportieren, sonst rechnet der EA den MACD auf einer zu kurzen Reihe."
 #endif
 
+#ifndef RL_MIN_HOLDING
+#error "RLScaler.mqh ist zu alt: RL_MIN_HOLDING fehlt. Mit scripts/07_export_onnx.py neu exportieren. Ein stilles 0 waere falsch: die Mindesthaltedauer bremst die Transaktionskosten und gehoert zur trainierten Politik."
+#endif
+
 //+------------------------------------------------------------------+
 //| True Range. tr[0] ist nur high-low, weil kein Vorgaenger-Close    |
 //| existiert -- genauso wie in indicators.py.                        |
