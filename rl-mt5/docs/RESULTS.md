@@ -486,20 +486,30 @@ Alle neun Kombinationen, dieselben 24 Folds:
 | 24 | 24 | 0,00 | −0,48 | 67 | 81 USD | 9/24 | 10/24 |
 | 24 | 24 | 0,10 | +0,23 | 66 | 81 USD | 10/24 | 14/24 |
 | 24 | 24 | 0,15 | +0,29 | 50 | 60 USD | 13/24 | 13/24 |
+| 48 | 48 | 0,00 | +0,59 | 37 | 45 USD | 12/24 | 13/24 |
+| 48 | 48 | 0,10 | −0,11 | 38 | 46 USD | 7/24 | 9/24 |
+| 48 | 48 | 0,15 | +0,24 | 32 | 44 USD | 12/24 | 13/24 |
 
 Horizont 6 liegt bei allen drei Schwellen vorn, und das ist mehr wert als der
 Spitzenwert allein: der Vorteil hängt nicht an der Schwelle, über die er
 gefunden wurde.
 
-Die Form der Reihe hat sich gegenüber dem festen Kostenmodell geändert, und
-das ist kein Widerspruch, sondern dieselbe Formel. Unter zu hohen Kosten
-zählte nur die Kostenbremse, also stieg das Ergebnis monoton mit der
-Haltedauer bis 48 Bars. Unter realistischen Kosten gibt es ein Optimum im
-Inneren: bei 1 Bar frisst der Spread bei 794 Trades das Signal, bei 24 Bars
-ist das Signal zu schwach geworden. Dazwischen liegt das Maximum. Eine
-vorhergesagte innere Lösung an der vorhergesagten Stelle ist ein Beleg —
-aber es ist ein Punkt, nicht eine Reihe, und damit schwächer als die monotone
-Reihe davor.
+Was sich **nicht** sagen lässt, ist dass hier eine saubere Kurve mit einem
+Maximum steht. Bei Schwelle 0 lauten die Werte −1,82 / +1,45 / −0,48 / +0,59
+für die Horizonte 1 / 6 / 24 / 48. Der Standardfehler des Medians ist 0,42,
+also liegen 24 und 48 Bars nur etwa 1,3 Standardfehler auseinander und sind
+nicht zu unterscheiden. Belastbar ist zweierlei:
+
+* **Horizont 1 ist klar schlecht.** Bei 794 Trades und 983 USD Kosten je Fold
+  ist das die kostendominierte Ecke, und sie liegt 4,3 Standardfehler unter
+  Null.
+* **Horizont 6 ist klar besser als Null** (3,5 Standardfehler) und der beste
+  der vier. Dass er besser ist als 24 und 48, ist dagegen nicht belegt — die
+  Differenz zu +0,59 beträgt 1,4 Standardfehler.
+
+Die Kostenformel erklärt die kostendominierte Ecke und die Richtung. Sie
+erklärt nicht, warum genau 6 Bars gewinnen; das kann die Auswahl aus vier
+Werten sein.
 
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
