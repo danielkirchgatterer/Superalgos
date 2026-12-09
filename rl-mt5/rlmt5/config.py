@@ -74,6 +74,17 @@ class FeatureSetCfg(_Base):
     volume_zscore: bool = True
     atr_relative: bool = True
 
+    # Zweiter Satz, standardmaessig aus: der erste Walk-Forward lief ohne
+    # sie, und ein Vergleich braucht den unveraenderten Ausgangspunkt.
+    # Einschalten ueber das Profil features_v2 oder einzeln.
+    returns_multibar: bool = False
+    trend_slope: bool = False
+    vol_ratio: bool = False
+    atr_regime: bool = False
+    range_position: bool = False
+    time_of_day: bool = False
+    day_of_week: bool = False
+
 
 class PeriodsCfg(_Base):
     atr: TimeLike = 14
@@ -85,6 +96,17 @@ class PeriodsCfg(_Base):
     bollinger_std: float = 2.0
     sma_dist: TimeLike = 50
     volume_z: TimeLike = 96
+
+    # Perioden des zweiten Satzes. In Kalenderzeit angegeben, damit sie
+    # sich mit dem Timeframe mitbewegen: "1d" sind auf H1 24 Bars, auf M15
+    # 96 und auf D1 eine.
+    ret_mid: TimeLike = "1d"
+    ret_long: TimeLike = "1w"
+    trend_slope: TimeLike = "1d"
+    vol_short: TimeLike = "12h"
+    vol_long: TimeLike = "1w"
+    atr_regime: TimeLike = "2w"
+    range_pos: TimeLike = "1w"
 
 
 class ClipCfg(_Base):
@@ -133,6 +155,18 @@ class EpisodeCfg(_Base):
 
 class LimitsCfg(_Base):
     max_holding: TimeLike = "14d"
+
+    # Mindesthaltedauer: eine Position bleibt so lange offen, auch wenn die
+    # Policy wechseln will. 0 schaltet es ab.
+    #
+    # Das ist eine harte Regel und absichtlich keine Reward-Strafe. Die
+    # Strafe in reward.kind='penalized' hat die Handelsfrequenz im ersten
+    # Walk-Forward nur von 230 auf 184 Trades je 90 Tage gedrueckt -- der
+    # Agent nimmt die Strafe in Kauf, weil sie kleiner ist als der erhoffte
+    # Gewinn. Eine Regel kann er nicht in Kauf nehmen. Sie senkt den
+    # Verlust aus Kosten; einen Vorteil erzeugt sie nicht (siehe den
+    # Null-Kosten-Lauf in docs/RESULTS.md).
+    min_holding: TimeLike = 0
     max_drawdown_stop: float = 0.35
     flat_on_episode_end: bool = True
     force_flat_before_weekend: bool = False
@@ -433,6 +467,19 @@ class ResolvedFeatures:
     sma_dist: int
     volume_z: int
 
+    #: Die Feature-Spalten, die tatsaechlich berechnet werden. Der Warmup
+    #: zaehlt nur deren Fenster: wer ``volume_zscore`` abschaltet, soll
+    #: nicht 96 Bars Historie dafuer verlieren, und der zweite Satz darf
+    #: den Warmup nicht erhoehen, solange er aus ist.
+    active: tuple[str, ...] = ()
+    ret_mid: int = 24
+    ret_long: int = 168
+    trend_slope: int = 24
+    vol_short: int = 12
+    vol_long: int = 168
+    atr_regime: int = 336
+    range_pos: int = 168
+
     @property
     def warmup_bars(self) -> int:
         """Bars, die vor dem ersten gueltigen Feature-Vektor verworfen werden.
@@ -440,8 +487,39 @@ class ResolvedFeatures:
         Entspricht dem laengsten Indikatorfenster plus dem Rollfenster. Wird
         von Env und Walk-Forward genutzt, um Warmup-Bereiche auszuschliessen.
         """
-        longest = max(self.atr, self.rsi, self.macd_slow + self.macd_signal,
-                      self.bollinger, self.sma_dist, self.volume_z)
+        # Fensterlaenge je Feature-Spalte. Ein zu kurzer Warmup zeigt dem
+        # Agenten Zahlen, die der EA live nie bilden kann -- derselbe
+        # Fehlertyp wie Befund 20 in docs/LEAKAGE_FINDINGS.md.
+        bedarf: dict[str, int] = {
+            "log_return": 2,
+            "atr_range": self.atr,
+            "atr_body": self.atr,
+            "atr_close_dist": max(self.atr, self.sma_dist),
+            "rsi_centered": self.rsi,
+            "macd_atr": self.macd_slow + self.macd_signal,
+            "macd_hist_atr": self.macd_slow + self.macd_signal,
+            "bb_width": self.bollinger,
+            "volume_z": self.volume_z,
+            "atr_rel": self.atr,
+            "ret_mid": self.ret_mid + 1,
+            "ret_long": self.ret_long + 1,
+            "trend_slope": max(self.trend_slope, self.atr),
+            "vol_ratio": max(self.vol_short, self.vol_long) + 1,
+            "atr_regime": self.atr + self.atr_regime,
+            "range_pos": self.range_pos,
+            "hour_sin": 1, "hour_cos": 1, "dow_sin": 1, "dow_cos": 1,
+        }
+        if self.active:
+            laengen = [bedarf[c] for c in self.active if c in bedarf]
+        else:
+            # Ohne Angabe konservativ alles annehmen, was der erste Satz
+            # braucht. So bleibt ein von Hand gebautes ResolvedFeatures
+            # (etwa in Tests) brauchbar.
+            laengen = [bedarf[c] for c in (
+                "atr_range", "atr_close_dist", "rsi_centered", "macd_atr",
+                "bb_width", "volume_z",
+            )]
+        longest = max(laengen) if laengen else 1
         return longest + self.window
 
     @property
@@ -493,6 +571,7 @@ class ResolvedEnv:
     min_episode_length: int
     min_start_offset: int
     max_holding: int
+    min_holding: int = 0
 
 
 @dataclass(frozen=True)
@@ -554,6 +633,10 @@ def resolve(cfg: Config) -> Resolved:
             )
         return bars
 
+    def _aktive_spalten(feature_set):
+        from .features import active_features
+        return active_features(feature_set)
+
     feats = ResolvedFeatures(
         window=tf.to_bars(cfg.features.window, minimum=1),
         atr=_period("atr", p.atr),
@@ -565,6 +648,14 @@ def resolve(cfg: Config) -> Resolved:
         bollinger_std=float(p.bollinger_std),
         sma_dist=_period("sma_dist", p.sma_dist),
         volume_z=_period("volume_z", p.volume_z),
+        active=tuple(_aktive_spalten(cfg.features.set)),
+        ret_mid=_period("ret_mid", p.ret_mid, minimum=1),
+        ret_long=_period("ret_long", p.ret_long, minimum=1),
+        trend_slope=_period("trend_slope", p.trend_slope, minimum=2),
+        vol_short=_period("vol_short", p.vol_short, minimum=2),
+        vol_long=_period("vol_long", p.vol_long, minimum=2),
+        atr_regime=_period("atr_regime", p.atr_regime, minimum=2),
+        range_pos=_period("range_pos", p.range_pos, minimum=2),
     )
     if feats.macd_slow <= feats.macd_fast:
         hint = (
@@ -589,7 +680,15 @@ def resolve(cfg: Config) -> Resolved:
         min_episode_length=min_episode,
         min_start_offset=tf.to_bars(cfg.env.episode.min_start_offset, minimum=0),
         max_holding=tf.to_bars(cfg.env.limits.max_holding, minimum=1),
+        min_holding=tf.to_bars(cfg.env.limits.min_holding, minimum=0),
     )
+    if env.min_holding >= env.max_holding:
+        warnings.append(
+            f"env.limits.min_holding ({env.min_holding} Bars) ist nicht "
+            f"kleiner als max_holding ({env.max_holding}). Damit wird jede "
+            f"Position genau max_holding Bars gehalten und die Policy hat "
+            f"keinen Einfluss auf den Ausstieg."
+        )
     # Purge: "warmup" bindet den Abstand an den Feature-Warmup. Ein kuerzerer
     # Abstand laesst den ersten Bar des naechsten Fensters per
     # Indikator-Rueckschau noch auf Bars des vorigen Fensters zugreifen.

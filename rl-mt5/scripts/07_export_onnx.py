@@ -25,6 +25,7 @@ from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import build_dataset, segments_from_report
 from rlmt5.export_onnx import (
+    assert_features_portable,
     assert_single_file,
     export_policy,
     reference_vectors,
@@ -70,6 +71,15 @@ def main() -> int:
     cfg = Config.load(args.config)
     if over:
         cfg = cfg.with_overrides(over)
+
+    # Vor allem anderen: sind die aktiven Features in MQL5 ueberhaupt
+    # vorhanden? Sonst ist der ganze Export nicht paritaetsfaehig.
+    from rlmt5.features import active_features
+    try:
+        assert_features_portable(active_features(cfg.features.set))
+    except ValueError as e:
+        log.error("%s", e)
+        return 1
 
     model_path = Path(args.model) if args.model else _find_model(cfg, args.reward)
     if model_path is None or not Path(model_path).exists():

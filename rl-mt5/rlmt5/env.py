@@ -142,6 +142,7 @@ class TradingEnv(gym.Env):
         self.episode_length = self.res.env.episode_length
         self.min_episode_length = self.res.env.min_episode_length
         self.max_holding = self.res.env.max_holding
+        self.min_holding = self.res.env.min_holding
         self.min_start_offset = self.res.env.min_start_offset
         self.max_dd = float(cfg.env.limits.max_drawdown_stop)
         self.flat_on_end = bool(cfg.env.limits.flat_on_episode_end)
@@ -251,10 +252,20 @@ class TradingEnv(gym.Env):
         # ---- Zielposition bestimmen -------------------------------------
         target = ACTION_TO_DIRECTION[int(action)] * self.lots
         forced_flat = False
+        held = False
+        if (self.min_holding > 0 and self.pos != 0.0
+                and self.bars_in_position < self.min_holding
+                and target != self.pos):
+            # Mindesthaltedauer: die Position bleibt, die Aktion wird
+            # ignoriert. Das muss VOR dem Haltedauer-Limit stehen, sonst
+            # koennte min_holding einen erzwungenen Flat ueberstimmen.
+            target = self.pos
+            held = True
         if self.pos != 0.0 and self.bars_in_position >= self.max_holding:
             # Haltedauer-Limit: erzwungener Flat, unabhaengig von der Aktion.
             target = 0.0
             forced_flat = True
+            held = False
         if self.force_flat_weekend and self._is_last_bar_before_weekend(nxt):
             target = 0.0
             forced_flat = True
@@ -430,6 +441,7 @@ class TradingEnv(gym.Env):
 
         info = self._info(reward=reward, outcome=outcome)
         info["forced_flat"] = forced_flat
+        info["held_by_min_holding"] = held
         info["opened"] = opened
         info["closed"] = closed_trade is not None
         info["spread_stressed"] = stressed

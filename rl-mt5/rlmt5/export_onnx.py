@@ -85,6 +85,39 @@ class _LogitPolicy:
         self.module = Wrapper(policy).eval()
 
 
+#: Features, die ``mql5/Include/RLFeatures.mqh`` berechnen kann, in der
+#: Reihenfolge von ``features.FEATURE_ORDER``. Wer hier etwas eintraegt, ohne
+#: die MQL5-Seite zu schreiben, baut einen EA, der eine andere Beobachtung
+#: bildet als Python -- lautlos.
+MQL5_FEATURE_ORDER: tuple[str, ...] = (
+    "log_return", "atr_range", "atr_body", "atr_close_dist", "rsi_centered",
+    "macd_atr", "macd_hist_atr", "bb_width", "volume_z", "atr_rel",
+)
+MQL5_SUPPORTED_FEATURES: frozenset[str] = frozenset(MQL5_FEATURE_ORDER)
+
+
+def assert_features_portable(columns) -> None:
+    """Abbrechen, wenn ein aktives Feature in MQL5 nicht existiert.
+
+    Der Export ist der Punkt, an dem Python und MQL5 sich treffen. Ein
+    Feature, das nur Python kennt, faellt sonst erst im Strategy Tester auf
+    -- oder nie, weil der EA einfach andere Zahlen in dieselbe Policy
+    schiebt und plausibel aussehende Aktionen liefert.
+    """
+    fehlend = [c for c in columns if c not in MQL5_SUPPORTED_FEATURES]
+    if not fehlend:
+        return
+    raise ValueError(
+        "Diese Features sind in mql5/Include/RLFeatures.mqh nicht "
+        f"implementiert: {', '.join(fehlend)}.\n"
+        "Ein Export waere damit nicht paritaetsfaehig: der EA wuerde eine "
+        "andere Beobachtung bilden als Python, ohne Fehlermeldung.\n"
+        "Entweder die MQL5-Seite nachziehen und den Namen in "
+        "MQL5_SUPPORTED_FEATURES eintragen, oder diese Features in der "
+        "Config abschalten."
+    )
+
+
 def export_policy(
     model,
     cfg,

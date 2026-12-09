@@ -26,7 +26,8 @@ import numpy as np
 import pytest
 
 from rlmt5.config import Config
-from rlmt5.features import FEATURE_ORDER, FeatureScaler, compute_features
+from rlmt5.export_onnx import MQL5_FEATURE_ORDER as FEATURE_ORDER
+from rlmt5.features import FeatureScaler, compute_features
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "tests" / "mql5_harness"

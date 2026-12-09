@@ -153,3 +153,74 @@ def rolling_zscore(values: np.ndarray, period: int) -> np.ndarray:
     std = s.rolling(period, min_periods=period).std(ddof=0)
     z = (s - mean) / std.replace(0.0, np.nan)
     return z.where(std > 0.0, 0.0).to_numpy()
+
+
+# ---------------------------------------------------------------------------
+# Zusaetzliche Bausteine fuer den zweiten Merkmalssatz.
+#
+# Die Diagnose aus dem ersten Walk-Forward war: die zehn Standardindikatoren
+# auf Preis und Volumen tragen kein Signal, das Buy-and-Hold ueberlegen ist --
+# auch ohne Transaktionskosten nur Muenzwurf. Alle Bausteine hier sind
+# kausal (kein Blick nach vorn), preisunabhaengig normalisierbar und in MQL5
+# mit denselben Rekursionen reproduzierbar.
+# ---------------------------------------------------------------------------
+
+def rolling_max(values: np.ndarray, period: int) -> np.ndarray:
+    """Hoechster Wert der letzten ``period`` Bars, aktuelle eingeschlossen."""
+    return _rolling(values, period, np.max)
+
+
+def rolling_min(values: np.ndarray, period: int) -> np.ndarray:
+    """Tiefster Wert der letzten ``period`` Bars, aktuelle eingeschlossen."""
+    return _rolling(values, period, np.min)
+
+
+def _rolling(values: np.ndarray, period: int, fn) -> np.ndarray:
+    n = len(values)
+    out = np.full(n, np.nan, dtype=np.float64)
+    if period < 1:
+        return out
+    for i in range(period - 1, n):
+        fenster = values[i - period + 1:i + 1]
+        if np.isnan(fenster).any():
+            continue
+        out[i] = float(fn(fenster))
+    return out
+
+
+def linreg_slope(values: np.ndarray, period: int) -> np.ndarray:
+    """Steigung der Regressionsgerade ueber die letzten ``period`` Bars.
+
+    Einheit: Wert je Bar. Die x-Achse ist 0..period-1, der Mittelwert also
+    fest; damit laesst sich der Nenner vorab berechnen und die Formel ist in
+    MQL5 in einer Schleife nachzubilden:
+
+        slope = sum((x_i - x_bar) * (y_i - y_bar)) / sum((x_i - x_bar)^2)
+
+    Der Nenner ist fuer festes ``period`` konstant.
+    """
+    n = len(values)
+    out = np.full(n, np.nan, dtype=np.float64)
+    if period < 2:
+        return out
+    x = np.arange(period, dtype=np.float64)
+    x_bar = x.mean()
+    dx = x - x_bar
+    nenner = float((dx * dx).sum())
+    if nenner <= 0.0:
+        return out
+    for i in range(period - 1, n):
+        y = values[i - period + 1:i + 1]
+        if np.isnan(y).any():
+            continue
+        out[i] = float((dx * (y - y.mean())).sum() / nenner)
+    return out
+
+
+def realized_vol(log_returns: np.ndarray, period: int) -> np.ndarray:
+    """Standardabweichung der Log-Returns ueber ``period`` Bars (ddof=0).
+
+    ddof=0 wie bei :func:`rolling_std_population`, damit MQL5 dieselbe Zahl
+    liefert.
+    """
+    return rolling_std_population(log_returns, period)

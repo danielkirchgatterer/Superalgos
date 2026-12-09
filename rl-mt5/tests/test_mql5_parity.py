@@ -17,7 +17,8 @@ import pytest
 
 from rlmt5 import indicators as ind
 from rlmt5.config import Config
-from rlmt5.features import FEATURE_ORDER, FeatureScaler, compute_features
+from rlmt5.export_onnx import MQL5_FEATURE_ORDER as FEATURE_ORDER
+from rlmt5.features import FeatureScaler, compute_features
 
 import mql5_reference as mq
 
@@ -142,7 +143,11 @@ def test_feature_matrix_matches_python(synthetic_h1, tf):
     got = mq.compute_features(o, h, l, c, v, _periods(cfg))
     want = compute_features(synthetic_h1, cfg.resolved.features, cfg.features.set)
 
-    assert list(want.columns) == list(FEATURE_ORDER), "Reihenfolge weicht ab"
+    assert list(want.columns) == list(FEATURE_ORDER), (
+        "Reihenfolge weicht ab. Geprueft wird gegen MQL5_FEATURE_ORDER: die "
+        "Features, die RLFeatures.mqh kennt. Ist ein Feature des zweiten "
+        "Satzes aktiv, ist der Export ohnehin gesperrt."
+    )
     warm = cfg.resolved.features.warmup_bars
     w = want.to_numpy(float)
 

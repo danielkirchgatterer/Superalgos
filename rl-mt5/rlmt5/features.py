@@ -38,10 +38,35 @@ FEATURE_ORDER: tuple[str, ...] = (
     "bb_width",
     "volume_z",
     "atr_rel",
+    # Zweiter Satz. Begruendung in docs/RESULTS.md: der erste Satz sieht nur
+    # kurzfristige Preisdynamik und erkennt auch ohne Kosten keine
+    # Buy-and-Hold-ueberlegene Richtung. Diese hier bringen laengere
+    # Horizonte, das Volatilitaetsregime, die Lage in der Spanne und die
+    # Tageszeit dazu -- alles kausal und in MQL5 reproduzierbar.
+    "ret_mid",
+    "ret_long",
+    "trend_slope",
+    "vol_ratio",
+    "atr_regime",
+    "range_pos",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
 )
 
 #: Zuordnung Feature-Spalte -> Schalter in ``features.set``
 _FEATURE_SWITCH: dict[str, str] = {
+    "ret_mid": "returns_multibar",
+    "ret_long": "returns_multibar",
+    "trend_slope": "trend_slope",
+    "vol_ratio": "vol_ratio",
+    "atr_regime": "atr_regime",
+    "range_pos": "range_position",
+    "hour_sin": "time_of_day",
+    "hour_cos": "time_of_day",
+    "dow_sin": "day_of_week",
+    "dow_cos": "day_of_week",
     "log_return": "log_return",
     "atr_range": "atr_normalized_range",
     "atr_body": "atr_normalized_body",
@@ -115,6 +140,74 @@ def compute_features(
         out["volume_z"] = ind.rolling_zscore(v, res.volume_z)
     if "atr_rel" in wanted:
         out["atr_rel"] = atr / np.where(c > 0.0, c, np.nan)
+
+    # ---------------------------------------------------------- zweiter Satz
+    log_c = np.log(np.where(c > 0.0, c, np.nan))
+    lr = np.concatenate(([np.nan], np.diff(log_c)))
+
+    if "ret_mid" in wanted or "ret_long" in wanted:
+        # Mehrbar-Returns, normiert auf die Volatilitaet derselben Laenge.
+        # Ohne die Normierung haengt der Wert am Volatilitaetsniveau und ist
+        # zwischen 2019 und 2025 nicht vergleichbar.
+        for name, periode in (("ret_mid", res.ret_mid),
+                              ("ret_long", res.ret_long)):
+            if name not in wanted:
+                continue
+            verschoben = np.concatenate(
+                (np.full(periode, np.nan), log_c[:-periode])
+            ) if periode < len(log_c) else np.full(len(log_c), np.nan)
+            roh = log_c - verschoben
+            vol = ind.realized_vol(lr, periode) * np.sqrt(periode)
+            out[name] = roh / np.where(vol > 0.0, vol, np.nan)
+
+    if "trend_slope" in wanted:
+        # Steigung der Regressionsgerade durch die Schlusskurse, in ATR je
+        # Bar. So ist sie ueber Kursniveaus und Volatilitaetsregime hinweg
+        # vergleichbar.
+        out["trend_slope"] = ind.linreg_slope(c, res.trend_slope) / atr_safe
+
+    if "vol_ratio" in wanted:
+        # Kurze gegen lange realisierte Volatilitaet: zeigt an, ob der Markt
+        # gerade schneller oder ruhiger ist als sonst. Logarithmiert, damit
+        # die Groesse symmetrisch um null liegt.
+        kurz = ind.realized_vol(lr, res.vol_short)
+        lang = ind.realized_vol(lr, res.vol_long)
+        verh = kurz / np.where(lang > 0.0, lang, np.nan)
+        out["vol_ratio"] = np.log(np.where(verh > 0.0, verh, np.nan))
+
+    if "atr_regime" in wanted:
+        lang = ind.sma(atr, res.atr_regime)
+        verh = atr / np.where(lang > 0.0, lang, np.nan)
+        out["atr_regime"] = np.log(np.where(verh > 0.0, verh, np.nan))
+
+    if "range_pos" in wanted:
+        # Lage des Schlusskurses in der Spanne der letzten N Bars, zentriert
+        # auf [-0.5, +0.5]. Nahe +0.5 heisst: am oberen Rand der Spanne.
+        hoch = ind.rolling_max(h, res.range_pos)
+        tief = ind.rolling_min(l, res.range_pos)
+        spanne = hoch - tief
+        out["range_pos"] = np.where(
+            spanne > 0.0, (c - tief) / spanne - 0.5, 0.0
+        )
+        out["range_pos"] = np.where(np.isfinite(spanne), out["range_pos"], np.nan)
+
+    if any(k in wanted for k in ("hour_sin", "hour_cos", "dow_sin", "dow_cos")):
+        # Tageszeit und Wochentag als Sinus/Kosinus-Paar, damit 23:00 und
+        # 01:00 benachbart sind und nicht an den Raendern einer Skala liegen.
+        # Krypto laeuft durch, hat aber messbare Intraday- und
+        # Wochenstruktur. In MQL5 kommt das aus TimeToStruct der Bar.
+        idx = df.index
+        stunde = idx.hour.to_numpy(dtype=np.float64) + \
+            idx.minute.to_numpy(dtype=np.float64) / 60.0
+        tag = idx.dayofweek.to_numpy(dtype=np.float64)
+        if "hour_sin" in wanted:
+            out["hour_sin"] = np.sin(2.0 * np.pi * stunde / 24.0)
+        if "hour_cos" in wanted:
+            out["hour_cos"] = np.cos(2.0 * np.pi * stunde / 24.0)
+        if "dow_sin" in wanted:
+            out["dow_sin"] = np.sin(2.0 * np.pi * tag / 7.0)
+        if "dow_cos" in wanted:
+            out["dow_cos"] = np.cos(2.0 * np.pi * tag / 7.0)
 
     cols = [f for f in FEATURE_ORDER if f in out]
     feats = pd.DataFrame({k: out[k] for k in cols}, index=df.index)

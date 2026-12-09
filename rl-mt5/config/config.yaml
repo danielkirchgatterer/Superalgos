@@ -72,6 +72,18 @@ features:
     bollinger_width: true
     volume_zscore: true
     atr_relative: true            # ATR / Close  (Volatilitaetsniveau)
+    # Zweiter Satz. Standardmaessig aus, damit der erste Walk-Forward
+    # vergleichbar bleibt. Begruendung in docs/RESULTS.md: der erste Satz
+    # erkennt auch ohne Kosten keine Buy-and-Hold-ueberlegene Richtung.
+    # ACHTUNG: MQL5 kennt diese Features noch nicht. Der Export bricht ab,
+    # solange sie an sind -- absichtlich.
+    returns_multibar: false       # Return ueber 1 Tag und 1 Woche, vol-normiert
+    trend_slope: false            # Regressionssteigung in ATR je Bar
+    vol_ratio: false              # kurze gegen lange realisierte Volatilitaet
+    atr_regime: false             # ATR gegen seinen eigenen Durchschnitt
+    range_position: false         # Lage in der Spanne der letzten Woche
+    time_of_day: false            # Tageszeit als Sinus/Kosinus
+    day_of_week: false            # Wochentag als Sinus/Kosinus
   periods:
     atr: 14
     rsi: 14
@@ -82,6 +94,15 @@ features:
     bollinger_std: 2.0
     sma_dist: 50
     volume_z: 96                  # Fensterlaenge Volumen-Z-Score
+    # Perioden des zweiten Satzes, in Kalenderzeit: sie bewegen sich mit
+    # dem Timeframe. "1d" sind auf H1 24 Bars, auf M15 96, auf D1 eine.
+    ret_mid: 1d
+    ret_long: 1w
+    trend_slope: 1d
+    vol_short: 12h
+    vol_long: 1w
+    atr_regime: 2w
+    range_pos: 1w
   clip:
     enabled: true
     sigma: 5.0                    # Winsorizing in Scaler-Einheiten
@@ -115,6 +136,11 @@ env:
     min_length: "22d"       # Warmup nach Segmentbeginn
   limits:
     max_holding: "14d"            # erzwungener Flat nach dieser Haltedauer
+    # Mindesthaltedauer als harte Regel, nicht als Reward-Strafe. 0 = aus.
+    # Die Strafe in reward.kind='penalized' drueckte die Frequenz nur von
+    # 230 auf 184 Trades je 90 Tage: der Agent nimmt sie in Kauf. Eine
+    # Regel kann er nicht in Kauf nehmen.
+    min_holding: 0
     max_drawdown_stop: 0.35       # Episode endet bei 35 % Equity-DD
     flat_on_episode_end: true
   observation:
