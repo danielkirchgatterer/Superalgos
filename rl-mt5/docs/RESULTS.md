@@ -118,19 +118,108 @@ nur deutlich sichtbar, sie verursachen es nicht.
 Für die Konsequenzen heißt das: seltener handeln (Punkt 2 unten) senkt den
 Verlust, erzeugt aber keinen Vorteil. Der Hebel liegt bei den Merkmalen.
 
+## Timeframe-Vergleich
+
+Fünf Timeframes, drei Reward-Varianten, einheitlich 6 Folds, 1 Seed, 60.000
+Schritte je Fold — auch für H1, sonst wäre es kein Vergleich. Die Fenster
+lösen sich aus dem Timeframe auf: Training 18 Monate, Validierung und Test
+je 90 Tage, bei M15 sind das 8.640 Bars, bei D1 90.
+
+| TF | Reward | Agent Sharpe | Streuung | B&H Sharpe | Agent Rend. | B&H Rend. | > B&H |
+|---|---|---|---|---|---|---|---|
+| D1 | diff_sharpe | **−0,02** | 3,05 | +1,37 | −0,30 % | +2,84 % | 2/6 |
+| D1 | pnl | −0,48 | 3,09 | +1,37 | −1,97 % | +2,84 % | 0/6 |
+| D1 | penalized | −0,63 | 2,72 | +1,37 | −1,78 % | +2,84 % | 0/6 |
+| H4 | pnl | −2,69 | 2,72 | +0,98 | −2,71 % | +1,10 % | 0/6 |
+| H4 | penalized | −3,06 | 2,72 | +0,98 | −3,56 % | +1,10 % | 0/6 |
+| H4 | diff_sharpe | −4,59 | 3,69 | +0,98 | −4,20 % | +1,10 % | 0/6 |
+| H1 | diff_sharpe | −1,99 | 4,07 | +1,29 | −2,46 % | +1,90 % | 0/6 |
+| H1 | pnl | −6,62 | 6,89 | +1,29 | −7,03 % | +1,90 % | 0/6 |
+| H1 | penalized | −7,78 | 6,93 | +1,29 | −7,99 % | +1,90 % | 0/6 |
+| M30 | diff_sharpe | −3,69 | 7,06 | +0,93 | −5,20 % | +1,29 % | 0/6 |
+| M30 | penalized | −13,93 | 6,24 | +0,93 | −13,40 % | +1,29 % | 0/6 |
+| M30 | pnl | −13,47 | 5,88 | +0,93 | −14,66 % | +1,29 % | 0/6 |
+| M15 | diff_sharpe | −5,82 | 3,67 | +1,17 | −10,22 % | +1,58 % | 0/6 |
+| M15 | penalized | −26,80 | 13,64 | +1,17 | −32,22 % | +1,58 % | 0/6 |
+| M15 | pnl | −38,68 | 12,05 | +1,17 | −33,07 % | +1,58 % | 0/6 |
+
+**Keine der 15 Kombinationen schlägt Buy-and-Hold in der Mehrheit der
+Folds.** Buy-and-Hold ist auf jedem Timeframe positiv (+0,93 bis +1,37).
+
+### Der Befund bestätigt die Kostendiagnose
+
+Der Verlust wächst monoton mit der Handelsfrequenz:
+
+| TF | bester Agent-Sharpe |
+|---|---|
+| D1 | −0,02 |
+| H4 | −2,69 |
+| H1 | −1,99 |
+| M30 | −3,69 |
+| M15 | −5,82 |
+
+M15 verliert rund 300-mal so viel Sharpe wie D1. Der Spread von 24,90 USD je
+BTC ist auf jedem Timeframe derselbe, aber auf M15 verteilt er sich auf
+kleinere Bewegungen. Das ist dieselbe Ursache wie oben, nur über eine ganze
+Dimension sichtbar.
+
+D1 ist mit −0,02 praktisch bei Null — **nicht** weil dort ein Vorteil
+auftaucht, sondern weil dort kaum gehandelt wird und die Kosten entsprechend
+klein bleiben. Auch D1 schlägt Buy-and-Hold nur in 2 von 6 Folds.
+
+### Ein Nebenbefund zur Timeframe-Abstraktion
+
+Der Standardfehler der annualisierten Sharpe liegt bei **allen fünf
+Timeframes bei ±2,01**. Das ist kein Zufall: weil die Fenster in
+Kalenderzeit definiert sind (90 Tage Test), enthält jedes Testfenster
+dieselbe Menge Information, unabhängig davon, in wie viele Bars sie
+zerlegt ist. Mehr Bars auf M15 bedeuten keine höhere Aussagekraft.
+
+Daran gemessen liegen D1 (−0,02) und H1/diff_sharpe (−1,99) innerhalb eines
+Standardfehlers um Null — dort ist nichts gemessen, auch nichts Negatives.
+M15 und M30 liegen mit −5,82 bis −38,68 weit außerhalb: der Verlust dort ist
+real.
+
+### Einschränkung dieses Vergleichs
+
+Das Budget war einheitlich 60.000 Schritte und 1 Seed — ein Vierzigstel des
+H1-Vollaufs (150.000 Schritte, 2 Seeds, 24 Folds). Bei M15 deckt das
+weniger vom Trainingsfenster ab als bei D1, weil die Fenster dort in Bars
+viel größer sind. Gleiche Schritte sind nicht gleiche Datenabdeckung. Für
+die Frage, die hier beantwortet wird — schlägt irgendein Timeframe
+Buy-and-Hold —, reicht das; für eine Feinentscheidung zwischen D1 und H4
+nicht.
+
+Diese Berichte tragen das Budget nicht im JSON, weil das Feld erst danach
+eingeführt wurde. `scripts/09_multi_tf.py` weist das aus, statt gleiche
+Läufe für ungleiche zu halten.
+
 ## Overfitting-Bilanz
 
 | | |
 |---|---|
-| Läufe insgesamt | 72 |
-| Eindeutige Konfigurationen | 3 |
-| Beste Sharpe (annualisiert) | −1,193 |
-| Erwartete Maximal-Sharpe bei 3 nutzlosen Varianten | +3,140 |
-| **Deflationierte Sharpe-Ratio** | **0,016** |
+| Läufe insgesamt | 72 (H1 voll) + 90 (TF-Vergleich) |
+| Geprüfte TF-×-Reward-Kombinationen | **15** |
+| Beste Sharpe über alles (annualisiert) | −0,02 (D1/diff_sharpe) |
+| Erwartete Maximal-Sharpe bei 15 nutzlosen Varianten | **+3,56** |
+| **Deflationierte Sharpe-Ratio** | **0,000** |
 
-Die deflationierte Sharpe liegt weit unter 0,95. Das ist hier allerdings
-nebensächlich: ein negatives Ergebnis braucht keine Mehrfachtest-Korrektur,
-um als nicht belegt zu gelten.
+Bei 15 geprüften Kombinationen und einem Standardfehler von ±2,01 müsste das
+beste Ergebnis über +3,56 liegen, um nicht durch die Zahl der Versuche
+erklärbar zu sein. Gemessen ist −0,02.
+
+Die Zahl steigt mit jeder weiteren Variante: bei 3 Varianten läge die Latte
+bei +1,71, bei 18 bei +3,73. Wer lange genug sucht, findet einen Gewinner —
+das ist der Grund für diese Rechnung und nicht ihr Nebenprodukt.
+
+Hier ist das allerdings nebensächlich: ein negatives Ergebnis braucht keine
+Mehrfachtest-Korrektur, um als nicht belegt zu gelten.
+
+Zwei Mängel in der Buchführung sind behoben: `09_multi_tf.py` schrieb seine
+Läufe nicht ins Experiment-Log, weshalb der Zähler nur die drei
+H1-Varianten sah und die Latte zu niedrig ansetzte; und das Budget wurde
+aus `best_timesteps` gelesen — dem Zeitpunkt des besten Modells — statt aus
+dem Rechenbudget, was gleiche Läufe als ungleich auswies.
 
 Der Standardfehler der annualisierten Sharpe beträgt bei 2.160 H1-Bars
 ±2,01. Die gemessenen Mediane von −1,19 bis −2,17 liegen damit im Bereich
@@ -150,16 +239,17 @@ stärker davon ab, welches Fenster gemessen wird, als von der Strategie.
   Merkmale auf diesem Timeframe mit diesen Kosten kein Signal liefern, das
   den Spread deckt.
 * **Nicht**, dass ein anderer Timeframe es löst. Der Vergleich über M15 bis
-  D1 läuft; das Kostenproblem verschärft sich auf kürzeren Timeframes und
-  mildert sich auf längeren, aber ein Spread von 24,90 USD je BTC ist bei
-  jedem Timeframe zu zahlen.
+  D1 ist gerechnet: keine der 15 Kombinationen schlägt Buy-and-Hold in der
+  Mehrheit der Folds. Auf D1 verliert der Agent am wenigsten, weil er dort
+  am seltensten handelt — nicht, weil dort ein Vorteil auftaucht.
 
 ## Was sich lohnen würde
 
 Nach dieser Diagnose — Signal kleiner als Kosten — in dieser Reihenfolge:
 
-1. **Längerer Timeframe.** H4 oder D1 zahlen denselben Spread auf eine
-   größere Bewegung. Läuft gerade.
+1. **Längerer Timeframe.** Gerechnet, siehe oben: D1 verliert am wenigsten,
+   schlägt Buy-and-Hold aber auch nur in 2 von 6 Folds. Es verschiebt die
+   Verlusthöhe, nicht das Vorzeichen.
 2. **Handelsfrequenz hart begrenzen.** Nicht über die Reward-Strafe, sondern
    über eine Mindesthaltedauer im Environment. 145 Trades je 90 Tage sind
    bei diesem Spread nicht tragbar. Das senkt den Verlust, erzeugt aber

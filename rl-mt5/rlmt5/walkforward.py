@@ -96,6 +96,14 @@ class WalkForwardReport:
     n_folds: int
     folds: list[FoldResult] = field(default_factory=list)
 
+    # Das Rechenbudget je Fold und Seed, nicht der Zeitpunkt, an dem das
+    # beste Modell lag. Early Stopping greift unterschiedlich frueh; wer
+    # ``best_timesteps`` als Budget liest, haelt gleiche Laeufe fuer
+    # ungleiche. Ohne diese Angabe ist ein Vergleich zwischen Timeframes
+    # nicht pruefbar.
+    total_timesteps: int = 0
+    seeds: list[int] = field(default_factory=list)
+
     def _series(self, attr: str) -> np.ndarray:
         return np.array([getattr(f, attr) for f in self.folds], dtype=np.float64)
 
@@ -127,6 +135,7 @@ class WalkForwardReport:
         payload = {
             "timeframe": self.timeframe, "reward_kind": self.reward_kind,
             "cost_profile": self.cost_profile, "fingerprint": self.fingerprint,
+            "total_timesteps": self.total_timesteps, "seeds": list(self.seeds),
             "summary": self.summary(),
             "folds": [asdict(f) for f in self.folds],
         }
@@ -326,6 +335,8 @@ def run_walk_forward(
         timeframe=cfg.timeframe, reward_kind=cfg.reward.kind,
         cost_profile=cfg.costs.profile, fingerprint=cfg.fingerprint(),
         n_folds=len(folds),
+        total_timesteps=int(total_timesteps or cfg.training.total_timesteps),
+        seeds=list(seeds),
     )
     for fold in folds:
         fr = run_fold(fold, df, cfg, seeds=seeds, out_dir=out_dir,

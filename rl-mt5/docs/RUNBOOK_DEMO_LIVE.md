@@ -12,20 +12,26 @@ Alle Punkte muessen erfuellt sein. Ein nicht erfuellter Punkt ist kein
 
 | # | Bedingung | Pruefung | Status |
 |---|---|---|---|
-| 0.1 | Walk-Forward ueber alle Folds gerechnet, nicht nur einen Ausschnitt | `artifacts/reports/walkforward_<TF>_<reward>.json`, `summary.n_folds` | offen |
-| 0.2 | Agent schlaegt Buy-and-Hold nach Kosten in der Mehrheit der Folds | `folds_beating_buy_hold > n_folds/2` | **nicht erfuellt** |
-| 0.3 | Agent schlaegt das 95-Prozent-Quantil der Zufallspolicy in der Mehrheit der Folds | `folds_beating_random_p95` | offen |
-| 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/05_walkforward.py`, Abschnitt Overfitting | **nicht erfuellt** (0.657 bei 3 Varianten) |
-| 0.5 | Vorteil haelt bei doppeltem Spread | `scripts/08_spread_sensitivity.py` | **nicht erfuellt** |
-| 0.6 | Leakage-Audit ohne Befund der Stufe "fehler" | `scripts/06_leakage_audit.py` | offen |
+| 0.1 | Walk-Forward ueber alle Folds gerechnet, nicht nur einen Ausschnitt | `artifacts/reports/walkforward_<TF>_<reward>.json`, `summary.n_folds` | erfuellt (24 Folds, 3 Varianten) |
+| 0.2 | Agent schlaegt Buy-and-Hold nach Kosten in der Mehrheit der Folds | `folds_beating_buy_hold > n_folds/2` | **nicht erfuellt** (3 bis 5 von 24; im TF-Vergleich 0 von 15 Kombinationen) |
+| 0.3 | Agent schlaegt das 95-Prozent-Quantil der Zufallspolicy in der Mehrheit der Folds | `folds_beating_random_p95` | erfuellt (20 bis 23 von 24), sagt aber wenig: die Zufallspolicy liegt bei Sharpe um -20 |
+| 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/09_multi_tf.py`, Abschnitt Overfitting | **nicht erfuellt** (0.000 bei 15 Varianten; Latte +3.56, gemessen -0.02) |
+| 0.5 | Vorteil haelt bei doppeltem Spread | `scripts/08_spread_sensitivity.py` | **nicht erfuellt**; der Null-Kosten-Lauf zeigt zudem, dass auch ohne Kosten nur Muenzwurf gegen Buy-and-Hold herauskommt (11 bis 12 von 24) |
+| 0.6 | Leakage-Audit ohne Befund der Stufe "fehler" | `scripts/06_leakage_audit.py` | erfuellt zum Zeitpunkt des letzten Laufs |
 | 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt |
 | 0.8 | Paritaet Ebene 3 (MetaEditor, Strategy Tester) gruen | `mql5/RLParityTest.mq5` | **offen** |
 | 0.9 | Walk-Forward auf Broker-Bars wiederholt, nicht nur auf Binance-Daten | `scripts/01_fetch_data.py --source mt5` | **offen** |
 | 0.10 | Gesperrter OOS-Block genau einmal gemessen, danach wieder gesperrt | `walkforward.final_oos.locked` | offen |
 
-Stand heute ist 0.2 nicht erfuellt: auf den bisher gerechneten Folds schlaegt
-kein Agent Buy-and-Hold. Damit ist Stufe 1 nicht freigegeben. Der Rest dieses
-Dokuments beschreibt, was gelten wuerde, wenn sich das aendert.
+Stand heute sind 0.2, 0.4 und 0.5 nicht erfuellt, und 0.8 bis 0.10 sind
+offen. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24 Folds und
+drei Reward-Varianten schlaegt der Agent Buy-and-Hold in 3 bis 5 von 24
+Faellen, ueber fuenf Timeframes in 0 von 15 Kombinationen. Der
+Null-Kosten-Lauf zeigt, dass auch ohne jede Transaktionskosten nur
+Muenzwurf herauskommt.
+
+**Stufe 1 ist nicht freigegeben.** Der Rest dieses Dokuments beschreibt, was
+gelten wuerde, wenn sich das aendert. Zahlen in `docs/RESULTS.md`.
 
 ## Stufe 1: Demo
 

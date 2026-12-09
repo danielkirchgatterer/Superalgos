@@ -46,7 +46,9 @@ import numpy as np
 
 from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
-from rlmt5.experiment_log import ExperimentLog, overfitting_warning
+from rlmt5.experiment_log import (
+    ExperimentEntry, ExperimentLog, overfitting_warning,
+)
 from rlmt5.splits import walk_forward_folds
 from rlmt5.walkforward import run_walk_forward
 
@@ -118,6 +120,8 @@ def main() -> int:
         print(f"Budget       {len(seeds)} Seeds x {steps:,} Schritte je Fold")
     print("=" * 118)
 
+    exp_log = ExperimentLog(ROOT / base.run.artifacts_dir / "experiments.jsonl")
+
     # Erst nachsehen, was es gibt und was fehlt. Rechnen ist teuer; der
     # Nutzer soll vorher wissen, worauf er sich einlaesst.
     offen: list[tuple[str, str]] = []
@@ -179,6 +183,24 @@ def main() -> int:
             print(rep.table())
             print("\nUrteil:")
             print(rep.verdict())
+
+            # Ins Experiment-Log, sonst zaehlt der Variantenzaehler diesen
+            # Timeframe nicht mit und setzt die erwartete Maximal-Sharpe zu
+            # niedrig an. Jede geprueft Kombination ist eine Variante --
+            # genau darum geht es bei der Mehrfachtest-Korrektur.
+            for fr in rep.folds:
+                e = ExperimentEntry.from_config(
+                    cfg, kind="walkforward", seed=fr.best_seed,
+                    n_observations=fr.test_bars,
+                    note=f"{tf}/{kind} Fold {fr.number} Test "
+                         f"{fr.test_start[:10]}..{fr.test_end[:10]}",
+                )
+                e.sharpe = fr.agent.get("sharpe")
+                e.net_return = fr.agent.get("net_return")
+                e.max_drawdown = fr.agent.get("max_drawdown")
+                e.n_trades = fr.agent.get("n_trades")
+                exp_log.append(e)
+
             vorhanden.append((tf, kind, _lade(bericht_pfad(tf, kind))))
 
     if not vorhanden:
@@ -193,11 +215,15 @@ def main() -> int:
         pfad = parquet_path(data_dir, cfg.data.symbol, tf, cfg.data.source)
         n_bars = len(load_parquet(pfad)) if pfad.exists() else 0
         folds = b.get("folds", [])
-        s_steps = sorted({x.get("best_timesteps") for f in folds
-                          for x in f.get("per_seed", [])
-                          if x.get("best_timesteps")})
+        # Das Budget ist total_timesteps, nicht best_timesteps: letzteres
+        # sagt, wann das beste Modell lag, und schwankt mit dem Early
+        # Stopping. Aeltere Berichte ohne das Feld melden 0; dann ist das
+        # Budget unbekannt und wird als solches ausgewiesen.
+        budget = b.get("total_timesteps") or None
         s_seeds = sorted({x.get("seed") for f in folds
                           for x in f.get("per_seed", []) if x.get("seed")})
+        if not s_seeds:
+            s_seeds = b.get("seeds") or []
         zeilen.append({
             "timeframe": tf, "reward": kind, "bars": n_bars,
             "bars_per_year": round(cfg.resolved.bars_per_year, 1),
@@ -210,7 +236,7 @@ def main() -> int:
             "folds_positive": s.get("folds_positive"),
             "folds_beating_buy_hold": s.get("folds_beating_buy_hold"),
             "folds_beating_random_p95": s.get("folds_beating_random_p95"),
-            "steps": max(s_steps) if s_steps else None,
+            "steps": budget,
             "seeds": len(s_seeds),
             "fingerprint": b.get("fingerprint"),
         })
@@ -235,16 +261,29 @@ def main() -> int:
 
     # Gleiches Budget? Sonst ist der Vergleich keiner.
     budgets = {(z["steps"], z["seeds"]) for z in zeilen}
-    if len(budgets) > 1:
+    unbekannt = [z for z in zeilen if not z["steps"]]
+    if unbekannt:
+        print("\nHinweis: fuer "
+              + ", ".join(f"{z['timeframe']}/{z['reward']}" for z in unbekannt)
+              + " steht kein Budget im Bericht (vor Einfuehrung von "
+                "total_timesteps gerechnet). Ob gleiches Budget vorlag, "
+                "ist daraus nicht zu sehen.")
+    if len({b for b in budgets if b[0]}) > 1:
         print("\nWarnung: die Kombinationen wurden mit unterschiedlichem "
               "Budget gerechnet:")
-        for b in sorted(budgets, key=lambda x: (x[0] or 0, x[1] or 0)):
+        for b in sorted((b for b in budgets if b[0]),
+                        key=lambda x: (x[0] or 0, x[1] or 0)):
             welche = [f"{z['timeframe']}/{z['reward']}" for z in zeilen
                       if (z["steps"], z["seeds"]) == b]
-            print(f"  bis {b[0]:,} Schritte, {b[1]} Seed(s): "
+            print(f"  {b[0]:,} Schritte, {b[1]} Seed(s): "
                   f"{', '.join(welche)}")
         print("  Damit ist der Vergleich zwischen diesen Zeilen nicht "
               "belastbar. Gleiches Budget neu rechnen (--force).")
+    elif len(budgets) == 1 and next(iter(budgets))[0]:
+        b = next(iter(budgets))
+        print(f"\nGleiches Budget in allen Kombinationen: {b[0]:,} Schritte "
+              f"je Fold, {b[1]} Seed(s). Der Vergleich ist insoweit "
+              f"belastbar.")
 
     # Urteil.
     print("\n" + "=" * 118)
@@ -287,7 +326,6 @@ def main() -> int:
               f"{sum(1 for v in werte if v > 0)} davon positiv")
 
     # Variantenzaehler ueber alles.
-    exp_log = ExperimentLog(ROOT / base.run.artifacts_dir / "experiments.jsonl")
     n_obs = int(np.median([
         f.get("test_bars", 0) for _, _, b in vorhanden for f in b.get("folds", [])
     ] or [0]))
