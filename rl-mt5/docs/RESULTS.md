@@ -423,6 +423,73 @@ Datenbestand nicht entscheidbar** — nicht negativ, sondern unbeantwortbar.
 Wer sie beantworten will, braucht Tagesdaten über mehrere Jahrzehnte, und die
 gibt es für BTC nicht.
 
+## Mit korrigiertem Kostenmodell: der erste positive Befund
+
+Dieselbe überwachte Messlatte, derselbe Code, 24 Folds statt 12 — nur mit
+`tickmill_relativ` statt dem festen USD-Spread. Horizont 6 Bars,
+Mindesthaltedauer 6 Bars, Merkmalssatz v1+v2, boosting, Schwelle 0:
+
+| | Agent | Buy-and-Hold |
+|---|---|---|
+| Sharpe, Median über 24 Folds | **+1,45** | +0,38 |
+| Sharpe, Mittel | +0,71 | — |
+| Rendite je Fold (90 Tage), Median | **+3,41 %** | +0,58 % |
+| Aufgezinst über alle 24 Folds (≈6 Jahre) | **+116,0 %** | +53,0 % |
+| Folds mit positiver Rendite | **18 / 24** | — |
+| Folds besser als Buy-and-Hold | 14 / 24 | — |
+| Trades je Fold | 214 | 1 |
+| Kosten je Fold | 260 USD | — |
+
+Die Testfenster überlappen nicht (Schrittweite = Fensterlänge), also sind die
+Fold-Zählungen echte Binomialexperimente:
+
+* **18 von 24 Folds positiv**: unter Münzwurf p = **0,0113**.
+* **14 von 24 besser als Buy-and-Hold**: p = 0,27 — **nicht signifikant.**
+
+Beide Sätze stimmen gleichzeitig und widersprechen sich nicht. Der Agent ist
+gleichmäßiger, Buy-and-Hold hat einzelne sehr große Folds (+35,4 % in Fold 21,
++26,98 % in Fold 6). Aufgezinst liegt der Agent trotzdem bei mehr als dem
+Doppelten, weil er die großen Verlustfolds von Buy-and-Hold nicht mitnimmt:
+Fold 7 (−20,95 %), Fold 22 (−17,75 %), Fold 20 (−14,14 %).
+
+Der schlechteste Agentenfold ist Fold 11 mit −22,98 % — dort verliert auch
+Buy-and-Hold (−19,44 %). Die Streuung über die Folds beträgt 2,08; der
+Standardfehler des Medians ist damit 0,42, und +1,45 liegt 3,5 Standardfehler
+über Null.
+
+### Woher der Unterschied zum vorigen Ergebnis kommt
+
+Nicht aus niedrigeren Kosten im Livebetrieb — am heutigen Kurs rechnen beide
+Profile identisch, und ein Test hält das fest. Der Unterschied liegt
+ausschließlich in der Rückrechnung: dieselbe Strategie zahlte in Fold 2 (BTC
+bei 8.571) mit dem festen USD-Spread 0,42 % je Round-Trip und zahlt mit dem
+relativen 0,039 %. Bei 214 Trades je Fold ist das der Unterschied zwischen
+−1,36 und +1,45.
+
+Damit verschiebt sich auch das Optimum der Haltedauer. Unter hohem Kostendruck
+lag es bei 48 Bars, weil nur die Kostenbremse zählte. Mit realistischen Kosten
+liegt es bei 6 Bars, weil dort das Signal am stärksten ist und die Kosten es
+nicht mehr auffressen. Beides folgt aus derselben Formel.
+
+### Was diesen Befund noch nicht zu einem Ergebnis macht
+
+1. **Die Variantenzahl.** `scripts/13_overfitting_report.py` zählt 23
+   protokollierte Varianten. Die Streuung ihrer Mediane ist 0,945, die
+   erwartete Maximal-Sharpe bei 23 nutzlosen Varianten damit +1,148 — +1,45
+   liegt um 0,30 darüber. Zählt man die 48 geprüften Signaltest-Kombinationen
+   mit, auf deren Grundlage überhaupt hier gesucht wurde, steigt die Latte auf
+   **+2,276**, und der Befund liegt **darunter**. Ob er die Latte reißt, hängt
+   also davon ab, wie man zählt — und genau deshalb gibt es den gesperrten
+   Block.
+2. **Der Referenzkurs** des relativen Profils ist eine Annahme. Fällt er
+   anders aus, skalieren alle Kosten proportional.
+3. **Es ist kein PPO-Agent**, sondern ein Klassifikator, der nur die letzte
+   Bar sieht. Als Diagnose gedacht, ist er jetzt der bessere Wert — was für
+   sich genommen ein Befund über PPO ist.
+4. **Der gesperrte Out-of-Sample-Block ist unangetastet.** Er ist der einzige
+   Test, der keine Mehrfachtest-Korrektur braucht, und er ist einmal
+   verwendbar.
+
 ## Overfitting-Bilanz
 
 | | |
