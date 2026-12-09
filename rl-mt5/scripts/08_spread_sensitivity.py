@@ -120,53 +120,69 @@ def main() -> int:
               f"{'Agent Rend.':>13}{'B&H Rend.':>12}{'> B&H':>8}"
               f"{'positiv':>9}{'Trades':>8}")
 
-        for faktor in args.factors:
-            cfg = base.with_overrides({
-                "reward": {"kind": kind},
-                "costs": {"spread_multiplier": faktor,
-                          "slippage_multiplier": faktor},
-            })
-            a_sharpe, b_sharpe, a_ret, b_ret, trades = [], [], [], [], []
-            besser = positiv = 0
-            for f in folds:
-                nr = int(f["number"])
-                treffer = [x for x in folds_all if x.number == nr]
-                if not treffer:
-                    continue
-                fold = treffer[0]
-                modell = None
-                for s in f.get("per_seed", []):
-                    if s.get("seed") == f.get("best_seed"):
-                        modell = s.get("model_path")
-                if not modell or not Path(modell).exists():
-                    log.warning("Fold %d: Modell fehlt (%s)", nr, modell)
-                    continue
+        # Aeussere Schleife ueber die Folds, innere ueber die Faktoren:
+        # Features und Scaler haengen nicht an den Kosten, also je Fold
+        # einmal. Andernfalls werden die Features je Faktor neu gerechnet,
+        # was bei 24 Folds und drei Faktoren das Dreifache kostet.
+        from stable_baselines3 import PPO
+        sammlung: dict[float, dict[str, list]] = {
+            f: {"a_sharpe": [], "b_sharpe": [], "a_ret": [], "b_ret": [],
+                "trades": [], "besser": 0, "positiv": 0}
+            for f in args.factors
+        }
+        for f in folds:
+            nr = int(f["number"])
+            treffer = [x for x in folds_all if x.number == nr]
+            if not treffer:
+                continue
+            fold = treffer[0]
+            modell = None
+            for sd in f.get("per_seed", []):
+                if sd.get("seed") == f.get("best_seed"):
+                    modell = sd.get("model_path")
+            if not modell or not Path(modell).exists():
+                log.warning("Fold %d: Modell fehlt (%s)", nr, modell)
+                continue
 
-                # Scaler genau wie im Walk-Forward: nur auf dem Trainingsfenster.
-                feats = compute_features(
-                    df.iloc[fold.train.start:fold.train.end],
-                    cfg.resolved.features, cfg.features.set,
-                )
-                scaler = FeatureScaler.fit(
-                    feats, kind=cfg.features.scaler.kind,
-                    clip_sigma=cfg.features.clip.sigma
-                    if cfg.features.clip.enabled else None,
-                )
+            # Scaler genau wie im Walk-Forward: nur auf dem Trainingsfenster.
+            cfg0 = base.with_overrides({"reward": {"kind": kind}})
+            feats = compute_features(
+                df.iloc[fold.train.start:fold.train.end],
+                cfg0.resolved.features, cfg0.features.set,
+            )
+            scaler = FeatureScaler.fit(
+                feats, kind=cfg0.features.scaler.kind,
+                clip_sigma=cfg0.features.clip.sigma
+                if cfg0.features.clip.enabled else None,
+            )
+            m = PPO.load(modell, device="cpu")
+
+            for faktor in args.factors:
+                cfg = base.with_overrides({
+                    "reward": {"kind": kind},
+                    "costs": {"spread_multiplier": faktor,
+                              "slippage_multiplier": faktor},
+                })
                 voll = build_dataset(df, cfg, scaler, segments=segments)
                 test = voll.slice(fold.test.start, fold.test.end)
-
-                from stable_baselines3 import PPO
-                m = PPO.load(modell, device="cpu")
                 am = evaluate_model(m, test, cfg)
                 bh = buy_and_hold(test, cfg, with_costs=True)
-
-                a_sharpe.append(am.sharpe); b_sharpe.append(bh.sharpe)
-                a_ret.append(am.net_return); b_ret.append(bh.net_return)
-                trades.append(am.n_trades)
+                z = sammlung[faktor]
+                z["a_sharpe"].append(am.sharpe)
+                z["b_sharpe"].append(bh.sharpe)
+                z["a_ret"].append(am.net_return)
+                z["b_ret"].append(bh.net_return)
+                z["trades"].append(am.n_trades)
                 if am.sharpe > bh.sharpe:
-                    besser += 1
+                    z["besser"] += 1
                 if am.net_return > 0:
-                    positiv += 1
+                    z["positiv"] += 1
+
+        for faktor in args.factors:
+            d = sammlung[faktor]
+            a_sharpe, b_sharpe = d["a_sharpe"], d["b_sharpe"]
+            a_ret, b_ret, trades = d["a_ret"], d["b_ret"], d["trades"]
+            besser, positiv = d["besser"], d["positiv"]
 
             if not a_sharpe:
                 print(f"{faktor:>6.0f}x   keine auswertbaren Folds")

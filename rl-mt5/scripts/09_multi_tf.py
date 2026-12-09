@@ -83,6 +83,11 @@ def main() -> int:
                     help="nur vorhandene Berichte lesen, nichts rechnen")
     ap.add_argument("--force", action="store_true",
                     help="auch vorhandene Berichte neu rechnen")
+    ap.add_argument("--tag", default=None,
+                    help="Namenszusatz fuer die Berichte. Ohne Tag werden die "
+                         "Standardberichte gelesen und geschrieben; ein Lauf "
+                         "mit kleinerem Budget gehoert unter einen eigenen "
+                         "Tag, sonst ueberschreibt er den vollen Lauf.")
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(message)s")
@@ -98,9 +103,15 @@ def main() -> int:
     steps = args.steps or base.training.total_timesteps
     data_dir = ROOT / base.data.cache_dir
     report_dir = ROOT / base.run.artifacts_dir / "reports"
+    suffix = f"_{args.tag}" if args.tag else ""
+
+    def bericht_pfad(tf: str, kind: str) -> Path:
+        return report_dir / f"walkforward{suffix}_{tf}_{kind}.json"
 
     print("=" * 118)
     print(f"Multi-Timeframe-Vergleich   Profil {base.costs.profile}")
+    if args.tag:
+        print(f"Tag          {args.tag}  (Berichte: walkforward{suffix}_<TF>_<reward>.json)")
     print(f"Timeframes   {', '.join(tfs)}")
     print(f"Rewards      {', '.join(kinds)}")
     if not args.reuse:
@@ -118,7 +129,7 @@ def main() -> int:
             fehlende_daten.append(tf)
             continue
         for kind in kinds:
-            b = _lade(report_dir / f"walkforward_{tf}_{kind}.json")
+            b = _lade(bericht_pfad(tf, kind))
             if b is not None and not args.force:
                 vorhanden.append((tf, kind, b))
             else:
@@ -164,12 +175,11 @@ def main() -> int:
                 quality_report=quality if quality.exists() else None,
                 total_timesteps=steps, max_folds=args.max_folds,
             )
-            rep.to_json(report_dir / f"walkforward_{tf}_{kind}.json")
+            rep.to_json(bericht_pfad(tf, kind))
             print(rep.table())
             print("\nUrteil:")
             print(rep.verdict())
-            vorhanden.append((tf, kind,
-                              _lade(report_dir / f"walkforward_{tf}_{kind}.json")))
+            vorhanden.append((tf, kind, _lade(bericht_pfad(tf, kind))))
 
     if not vorhanden:
         print("\nKeine Ergebnisse.")
@@ -292,6 +302,8 @@ def main() -> int:
     ))
 
     ziel = ROOT / base.multi_tf.report
+    if args.tag:
+        ziel = ziel.with_name(f"{ziel.stem}_{args.tag}{ziel.suffix}")
     ziel.parent.mkdir(parents=True, exist_ok=True)
     with ziel.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=SPALTEN, delimiter=";")

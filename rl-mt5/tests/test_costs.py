@@ -62,3 +62,24 @@ def test_hoeherer_spread_kostet_mehr():
     # Eine Seite zahlt den halben Spread; ein Round-Trip zahlt ihn ganz.
     halber_spread = 0.5 * normal.spread_usd() * 0.1 * normal.contract_size
     assert b - a == pytest.approx(halber_spread, rel=1e-9)
+
+
+def test_nullkosten_sind_erlaubt_und_setzen_den_handel_kostenfrei():
+    """Faktor 0 als Diagnosereferenz: erkennt das Modell ueberhaupt Richtung?
+
+    Der Swap bleibt dabei stehen -- er haengt an der Haltedauer und nicht am
+    Handel, und ihn mit auf null zu setzen wuerde die Referenz verfaelschen.
+    """
+    from rlmt5.config import Config
+    from rlmt5.costs import CostModel
+    basis = Config.load().cost_profile
+    cfg = Config.load().with_overrides({"costs": {
+        "spread_multiplier": 0.0, "slippage_multiplier": 0.0,
+        "commission_multiplier": 0.0,
+    }})
+    p = cfg.cost_profile
+    assert p.spread.typical_usd == 0.0
+    assert p.spread.min_usd == 0.0
+    assert p.slippage.usd_per_side == 0.0
+    assert p.swap.long_pct_per_year == basis.swap.long_pct_per_year
+    assert CostModel(p).transaction_cost(0.1, 50000.0).total == 0.0

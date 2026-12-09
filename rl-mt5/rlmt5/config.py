@@ -163,8 +163,11 @@ class CostsRefCfg(_Base):
     # eine Annahme, der echte weitet sich in genau den Momenten, in denen
     # ein Modell handeln will. Die Faktoren gehen in den Fingerprint ein,
     # damit ein Stresslauf nicht als eigenstaendiges Ergebnis durchgeht.
-    spread_multiplier: float = Field(1.0, gt=0.0)
-    slippage_multiplier: float = Field(1.0, gt=0.0)
+    # 0 ist erlaubt: ein Lauf ohne Kosten ist die Referenz, die zeigt, ob
+    # ein Modell ueberhaupt Richtung erkennt oder ob auch brutto nichts da
+    # ist. Das ist ein Diagnosewert, nie ein Ergebnis.
+    spread_multiplier: float = Field(1.0, ge=0.0)
+    slippage_multiplier: float = Field(1.0, ge=0.0)
     commission_multiplier: float = Field(1.0, ge=0.0)
 
 
