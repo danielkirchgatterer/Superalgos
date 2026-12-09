@@ -1,0 +1,185 @@
+"""Dataset-Aufbau, Segmentierung und Benchmarks."""
+import numpy as np
+import pytest
+
+from rlmt5.benchmarks import (
+    BENCHMARK_OVERRIDES,
+    buy_and_hold,
+    merge_records,
+    price_return,
+    random_policy,
+    zero_cost_profile,
+)
+from rlmt5.config import Config, CostProfile
+from rlmt5.data_quality import Segment
+from rlmt5.dataset import build_dataset
+from rlmt5.features import FeatureScaler, compute_features
+
+
+@pytest.fixture
+def cfg():
+    return Config.load()
+
+
+@pytest.fixture
+def dataset(synthetic_h1, cfg):
+    feats = compute_features(synthetic_h1, cfg.resolved.features, cfg.features.set)
+    scaler = FeatureScaler.fit(feats.iloc[:700])
+    return build_dataset(synthetic_h1, cfg, scaler)
+
+
+# ---------------------------------------------------------------- Dataset
+def test_dataset_shapes_consistent(dataset, synthetic_h1):
+    n = len(synthetic_h1)
+    assert dataset.n_bars == n
+    assert dataset.features.shape[0] == n
+    for arr in (dataset.open_, dataset.high, dataset.low, dataset.close,
+                dataset.atr, dataset.rollovers, dataset.valid):
+        assert len(arr) == n
+
+
+def test_dataset_features_are_finite(dataset):
+    assert np.isfinite(dataset.features).all(), "NaN/Inf muessen vor dem Env ersetzt sein"
+
+
+def test_warmup_marked_invalid(dataset, cfg):
+    warm = cfg.resolved.features.warmup_bars
+    assert not dataset.valid[:warm].any()
+    assert dataset.valid[warm:].any()
+
+
+def test_build_dataset_does_not_fit_scaler(synthetic_h1, cfg):
+    """build_dataset wendet den Scaler nur an - ein anderer Fit ergibt andere Werte."""
+    feats = compute_features(synthetic_h1, cfg.resolved.features, cfg.features.set)
+    early = build_dataset(synthetic_h1, cfg, FeatureScaler.fit(feats.iloc[:400]))
+    late = build_dataset(synthetic_h1, cfg, FeatureScaler.fit(feats.iloc[400:900]))
+    assert not np.allclose(early.features, late.features), (
+        "Verschiedene Scaler muessen verschiedene skalierte Features ergeben; "
+        "sonst wird der uebergebene Scaler ignoriert."
+    )
+
+
+def test_slice_reindexes_segments(dataset):
+    sub = dataset.slice(200, 600)
+    assert sub.n_bars == 400
+    for seg in sub.segments:
+        assert 0 <= seg.start < seg.end <= sub.n_bars
+    np.testing.assert_allclose(sub.close, dataset.close[200:600])
+    assert sub.index[0] == dataset.index[200]
+
+
+def test_slice_rejects_invalid_range(dataset):
+    with pytest.raises(ValueError, match="Ungueltiger Bereich"):
+        dataset.slice(100, 50)
+    with pytest.raises(ValueError, match="Ungueltiger Bereich"):
+        dataset.slice(0, dataset.n_bars + 1)
+
+
+def test_tradable_segments_skip_warmup(dataset, cfg):
+    warm = cfg.resolved.features.warmup_bars
+    segs = dataset.tradable_segments(min_bars=10)
+    assert segs
+    assert segs[0].start >= warm
+
+
+def test_tradable_segments_split_on_invalid_bars(dataset):
+    """Unbrauchbare Bars in der Mitte zerlegen das Segment."""
+    ds = dataset
+    valid = ds.valid.copy()
+    valid[500:510] = False
+    broken = type(ds)(
+        features=ds.features, open_=ds.open_, high=ds.high, low=ds.low, close=ds.close,
+        atr=ds.atr, rollovers=ds.rollovers, valid=valid, index=ds.index,
+        segments=ds.segments, feature_names=ds.feature_names,
+        timeframe=ds.timeframe, symbol=ds.symbol,
+    )
+    segs = broken.tradable_segments(min_bars=20)
+    assert len(segs) >= 2
+    for seg in segs:
+        assert valid[seg.start:seg.end].all()
+
+
+def test_tradable_segments_respect_min_length(dataset):
+    assert dataset.tradable_segments(min_bars=10_000) == ()
+
+
+# -------------------------------------------------------------- Benchmarks
+def test_zero_cost_profile_removes_all_costs():
+    zero = zero_cost_profile(CostProfile.load("tickmill"))
+    assert zero.spread.typical_usd == 0.0
+    assert zero.commission.mode == "none"
+    assert zero.slippage.mode == "none"
+    assert zero.swap.mode == "none"
+    assert zero.contract_size == 1.0, "Contract Size muss erhalten bleiben"
+    assert zero.min_lot == 0.01
+
+
+def test_buy_and_hold_with_costs_is_worse(dataset, cfg):
+    free = buy_and_hold(dataset, cfg, with_costs=False)
+    paid = buy_and_hold(dataset, cfg, with_costs=True)
+    assert paid.net_return < free.net_return
+    assert paid.total_costs > 0.0
+    assert free.total_costs == pytest.approx(0.0)
+
+
+def test_buy_and_hold_makes_exactly_one_trade(dataset, cfg):
+    bh = buy_and_hold(dataset, cfg, with_costs=True)
+    assert bh.n_trades == 1
+    assert bh.exposure > 0.95, "Buy-and-Hold muss praktisch durchgehend investiert sein"
+
+
+def test_benchmark_overrides_disable_risk_limits(cfg):
+    bench = cfg.with_overrides(BENCHMARK_OVERRIDES)
+    assert bench.resolved.env.max_holding > cfg.resolved.env.max_holding
+    assert bench.env.limits.max_drawdown_stop > 0.99
+    assert bench.env.limits.force_flat_before_weekend is False
+
+
+def test_buy_and_hold_not_cut_by_holding_limit(dataset, cfg):
+    """Ein Buy-and-Hold, das nach 14 Tagen flach geht, ist kein Buy-and-Hold."""
+    short_limit = cfg.with_overrides({"env": {"limits": {"max_holding": "1d"}}})
+    bh = buy_and_hold(dataset, short_limit, with_costs=True)
+    assert bh.n_trades == 1
+
+
+def test_random_policy_spread_is_reported(dataset, cfg):
+    res = random_policy(dataset, cfg, seeds=5)
+    assert len(res.metrics) == 5
+    assert res.std("net_return") >= 0.0
+    assert res.quantile("sharpe", 0.95) >= res.quantile("sharpe", 0.05)
+    assert "Random-Policy" in res.summary_line()
+
+
+def test_random_policy_is_deterministic_per_seed(dataset, cfg):
+    a = random_policy(dataset, cfg, seeds=3)
+    b = random_policy(dataset, cfg, seeds=3)
+    for ma, mb in zip(a.metrics, b.metrics):
+        assert ma.net_return == pytest.approx(mb.net_return)
+        assert ma.n_trades == mb.n_trades
+
+
+def test_random_policy_percentile_of(dataset, cfg):
+    res = random_policy(dataset, cfg, seeds=5)
+    assert res.percentile_of("sharpe", -1e9) == 0.0
+    assert res.percentile_of("sharpe", 1e9) == 1.0
+
+
+def test_price_return_matches_first_open_last_close(dataset):
+    expected = dataset.close[-1] / dataset.open_[0] - 1.0
+    assert price_return(dataset) == pytest.approx(expected)
+
+
+def test_merge_records_builds_continuous_equity():
+    from rlmt5.env import EpisodeRecord
+    a = EpisodeRecord(start_index=0, end_index=3)
+    a.pnl_net = [10.0, -5.0]
+    a.positions = [0.1, 0.0]
+    a.costs = 1.0
+    b = EpisodeRecord(start_index=5, end_index=7)
+    b.pnl_net = [20.0]
+    b.positions = [0.1]
+    b.costs = 0.5
+    merged = merge_records([a, b], 1_000.0)
+    assert merged.equity == pytest.approx([1_000.0, 1_010.0, 1_005.0, 1_025.0])
+    assert merged.costs == pytest.approx(1.5)
+    assert len(merged.positions) == 3

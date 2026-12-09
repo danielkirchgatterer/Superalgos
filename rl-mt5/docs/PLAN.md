@@ -43,42 +43,114 @@ und speichert seine Fit-Zeitgrenze mit.
 Kurse ab einem Zeitpunkt verändern lässt jedes Feature davor bitgleich;
 Preisniveau verzehnfachen ändert kein Feature; Warmup ist NaN, nicht gefüllt.
 
-## P3 — Environment *(offen)*
+## P3 — Environment *(fertig)*
 
 `Discrete(3)` Long/Flat/Short. Kostenmodell aus dem Profil: Spread (halb je
-Seite), Kommission, Slippage, Swap/Funding mit echter Rollover-Logik über
-Zeitstempel. Reward-Varianten `pnl`, `diff_sharpe`, `penalized`.
-Episodenstarts zufällig innerhalb der Segmente.
+Seite, mit Stressaufschlag in heftigen Bars), Kommission je Lot oder als
+Prozent des Nominalvolumens, Slippage, Swap mit echter Rollover-Logik über
+Zeitstempel und Tickmills Freitagen, Perpetual-Funding mit umgekehrtem
+Vorzeichen für Shorts. Reward-Varianten `pnl`, `diff_sharpe`, `penalized`.
+Harter Stop-Out bei Equity ≤ 0. Episodenstarts zufällig innerhalb der
+Segmente; deterministischer `eval`-Modus für Backtests.
 
-**Kriterium:** Ein Test weist nach, dass eine Aktion auf Bar `t` zum
-Open von `t+1` gefüllt wird und niemals zum Close von `t`. Ein zweiter
-Test weist nach, dass ein Round-Turn genau die aus dem Profil erwarteten
-Kosten erzeugt (von Hand nachgerechnet). Ein dritter, dass Swap nur bei
-Überschreiten der Rollover-Zeit anfällt.
+**Kriterium erfüllt:** `tests/test_env.py` — 31 Tests. Darunter:
 
-## P4 — Training *(offen)*
+- Fill zum Open(i+1): Close(i) = 100, Open(i+1) = 150, Close(i+1) = 150 →
+  der Agent darf aus der Lücke keinen Gewinn ziehen.
+- Round-Turn-Kosten Tickmill von Hand nachgerechnet: 0,1 · (24,9/2 + 5) · 2
+  = 3,49 USD.
+- Umkehr Long→Short handelt 0,20 Lot, nicht 0,10.
+- Position über drei Mittagsstunden auf H1 zahlt keinen Swap, über
+  Mitternacht genau einen in der korrekten Höhe.
+- Tickmill: erste fünf Nächte frei, ab der sechsten Swap; Zähler
+  beginnt bei neuer Position neu.
+- Reward von Schritt `i` unverändert, wenn alles ab Bar `i+2` verändert wird.
 
-PPO, mehrere Seeds, TensorBoard, Early Stopping auf dem Validierungsfenster.
+## P4 — Training *(fertig)*
 
-**Kriterium:** Ein Lauf über wenige Tausend Schritte terminiert, erzeugt
-TensorBoard-Logs und ein ladbares Modell; Early Stopping greift auf einem
-künstlich verschlechterten Validierungsfenster.
+PPO, mehrere Seeds, TensorBoard, Early Stopping auf echten
+Trading-Kennzahlen statt auf dem mittleren Episoden-Reward: in festen
+Abständen läuft ein vollständiger deterministischer Backtest auf dem
+Validierungsfenster, bewertet wird `sharpe` oder `net_return`. Die
+Auswertungsfrequenz wird auf ein Vielfaches des PPO-Rollouts gerundet, sonst
+wird dasselbe unveränderte Modell mehrfach bewertet und die
+Early-Stopping-Geduld verbraucht sich ohne neue Information.
 
-## P5 — Validierung *(offen, wichtigste Stufe)*
+Das Validierungsfenster ist so lang wie `walkforward.val_window` — dieselbe
+Länge, mit der später im Walk-Forward validiert wird.
 
-Rolling Walk-Forward mit Purge/Embargo zwischen Train, Val und Test.
-Finaler OOS-Block über `walkforward.final_oos.locked` gesperrt; jede Routine
-schließt ihn aus, solange das Flag steht. Benchmarks Buy-and-Hold und
-Random-Policy über mehrere Seeds mit Konfidenzband. Kennzahlen TF-korrekt
-annualisiert. `leakage_audit.py` prüft aktiv. `experiment_log.py` zählt
-getestete Varianten und berechnet eine Multiple-Testing-Korrektur.
+**Kriterium erfüllt:** Läufe terminieren, erzeugen TensorBoard-Logs,
+ein ladbares Bestmodell und einen JSON-Bericht mit der vollständigen
+Auswertungshistorie. Early Stopping greift nachweislich (siehe
+`artifacts/reports/train_*.json`).
+
+Zusätzlich fertig, obwohl in P5 verortet: `rlmt5/splits.py` mit OOS-Sperre,
+Purge und Walk-Forward-Folds (`tests/test_splits.py`, 15 Tests) und
+`rlmt5/experiment_log.py` mit Variantenzähler und deflationierter
+Sharpe-Ratio (`tests/test_experiment_log.py`, 11 Tests).
+
+## P5 — Validierung *(teilweise, wichtigste Stufe)*
+
+**Schon fertig:** Fold-Logik, OOS-Sperre und Purge (`splits.py`);
+Benchmarks Buy-and-Hold (mit und ohne Kosten) und Random-Policy über
+mehrere Seeds mit Quantilen (`benchmarks.py`); Kennzahlen TF-korrekt
+annualisiert (`metrics.py`); Variantenzähler mit deflationierter
+Sharpe-Ratio (`experiment_log.py`).
+
+Benchmarks und Agentenauswertung laufen beide **ohne** Risikolimits, damit
+ihre Kennzahlen denselben Zeitraum abdecken und vergleichbar sind; beim
+Training bleiben die Limits aktiv.
+
+**Jetzt auch fertig:** `rlmt5/walkforward.py` und
+`scripts/05_walkforward.py` fahren den rollierenden Walk-Forward über alle
+24 H1-Folds, je Fold mit frisch auf dem Trainingsfenster gefittetem Scaler,
+Modellauswahl ausschließlich auf dem Validierungsfenster und **genau einer**
+Messung auf dem Testfenster, direkt neben Buy-and-Hold (mit und ohne Kosten)
+und der Zufallsverteilung desselben Fensters.
+`rlmt5/leakage_audit.py` und `scripts/06_leakage_audit.py` fahren acht
+Prüfungen auf den echten Daten; `tests/test_leakage_audit.py` stellt jede
+gegen eine absichtlich kaputte Variante.
+
+**Noch offen:** die Spread-Sensitivitätsrechnung (2× und 3×) und der
+Abschlussbericht über alle Timeframes (`run_multi_tf.py`).
 
 **Kriterium:** Ein Test weist nach, dass kein Index des OOS-Blocks in
-irgendeinem Trainings- oder Validierungsfenster auftaucht. Ein zweiter, dass
-die Folds sich nicht überlappen und der Purge-Abstand eingehalten wird. Der
-Abschlussbericht nennt Agent, Buy-and-Hold und Random-Policy nebeneinander.
+irgendeinem Trainings- oder Validierungsfenster auftaucht (erfüllt:
+`test_no_fold_touches_locked_oos`). Ein zweiter, dass die Folds sich nicht
+überlappen und der Purge-Abstand eingehalten wird (erfüllt:
+`test_purge_gap_between_windows`). Der Abschlussbericht nennt Agent,
+Buy-and-Hold und Random-Policy nebeneinander — offen.
 
-## P6 — Export nach MT5 *(offen)*
+## P6 — Export nach MT5 *(teilweise)*
+
+**Fertig:** `rlmt5/export_onnx.py` und `scripts/07_export_onnx.py`.
+Exportiert wird nur der deterministische Entscheidungsweg,
+`obs (1, n_obs) float32 -> logits (1, 3) float32`. Dass das Netz Logits und
+nicht gleich die Aktion liefert, ist Absicht: der EA kann damit einen
+Mindestabstand zwischen bester und zweitbester Aktion verlangen und sonst
+flach bleiben.
+
+Der Export erzeugt zusätzlich das Manifest (Perioden, Fenster,
+Featurereihenfolge, Fingerprint), `RLScaler.mqh` mit Zentrum und Streuung
+des Scalers und eine Paritätsvorlage mit 500 Referenzvektoren aus echten
+Bars — Beobachtung und Aktion je Bar. Ohne diese Vektoren wäre „der EA
+rechnet dieselben Features" eine Behauptung.
+
+Gemessen: max. Abweichung ONNX gegen PyTorch **1,04e-07** über 512
+Beobachtungen, **0** abweichende Aktionen.
+
+Ein Befund dabei: der torch-Exporter legt die Gewichte ab einer Schwelle in
+eine Nebendatei `<name>.onnx.data`. `onnxruntime` findet sie lokal,
+MetaTrader lädt aber nur die genannte Datei — das Modell wäre erst im
+Strategy Tester ausgefallen. `_inline_external_data` zieht alles in eine
+Datei, `assert_single_file` prüft es, und
+`test_export_is_a_single_file` hält es fest.
+
+**Noch offen:** der EA selbst (`mql5/RLAgentEA.mq5`),
+`Include/RLFeatures.mqh` mit identischer Featureberechnung, der
+Paritätstest in MQL5 und `docs/PARITY.md`.
+
+## P6 — ursprüngliche Beschreibung
 
 ONNX-Export der deterministischen Policy. MQL5-EA mit identischer
 Feature-Berechnung; Scaler als generiertes Include. Paritätstest über

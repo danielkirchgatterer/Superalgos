@@ -1,8 +1,9 @@
 # Look-ahead-Bias und Data Leakage — Prüfung und Findings
 
-Stand: Stufe P0–P2 abgeschlossen. Automatisch geprüft durch
-`tests/test_no_lookahead.py` (18 Tests) und `tests/test_data_quality.py`
-(15 Tests). Die Liste wird mit jeder Stufe erweitert.
+Stand: Stufen P0–P4 abgeschlossen. Automatisch geprüft durch 154 Tests,
+davon die Leakage-Gegenproben in `tests/test_no_lookahead.py`,
+`tests/test_env.py` und `tests/test_splits.py`. Die Liste wird mit jeder
+Stufe erweitert.
 
 ## Gefunden und behoben
 
@@ -81,19 +82,195 @@ ersetzt, und solche Zeilen fallen aus `valid_mask`.
 - **Feature-Reihenfolge.** Fest in `FEATURE_ORDER`, Teil des ONNX-Vertrags.
   Eine Umsortierung würde den EA stillschweigend falsche Spalten füllen.
 
+## Gefunden und behoben — Stufe P3/P4
+
+**9. pandas 3.0 speichert Zeitstempel in Mikrosekunden, nicht Nanosekunden.**
+Die Rollover-Zählung rechnete mit einem festen Nanosekunden-Faktor. Das
+Ergebnis war für jede Bar 0 — **sämtliche Swapkosten wären stillschweigend
+verschwunden**, und ein Agent hätte gelernt, Positionen beliebig lange zu
+halten. Der Fehler war nicht sichtbar: keine Exception, keine NaN, nur eine
+Null, wo eine Eins hingehörte.
+→ `rollovers_in_bar` rechnet über Timedelta-Division, einheitenunabhängig.
+Verifiziert: `test_exactly_one_swap_over_midnight` und sechs weitere Fälle
+über M5, H1, H4, D1 und 8h-Funding.
+
+**10. Rollover-Semantik war um eine Bar verschoben.**
+Die erste Fassung zählte Ereignisse im Intervall `(t_i, t_{i+1}]`. Der Swap
+hätte dann die Position getroffen, die *vor* der Rollover-Zeit gehalten
+wurde, nicht die danach.
+→ Gezählt wird jetzt `[t_i, t_{i+1})`, also *innerhalb* der Bar, die
+abgerechnet wird. Die H1-Bar 00:00 trägt den Swap, die Bar 23:00 nicht.
+
+**11. Eröffnungskosten fielen aus der Trade-P&L heraus.**
+Die Equity-Kurve war korrekt, aber in der Trade-Statistik wurden nur die
+Schließkosten verbucht. Winrate und Profit-Faktor waren dadurch zu
+optimistisch — also genau die Zahlen, auf die man bei der Modellauswahl
+schaut. Zusätzlich wurden bei einer Umkehr Long→Short die Kosten *beider*
+Seiten dem geschlossenen Trade zugerechnet.
+→ Kosten werden getrennt für Schließen und Öffnen gerechnet und dem jeweils
+richtigen Trade zugeordnet. Verifiziert:
+`test_trade_accounting_pnl_matches_price_move` und
+`test_reversal_trades_double_volume`.
+
+**12. Equity konnte negativ werden.**
+Random-Policy-Läufe zeigten Renditen von −105 % und Drawdowns über 100 %.
+Ein echtes Konto wird vorher per Margin Call geschlossen.
+→ Harter Stop-Out bei Equity ≤ 0, mit auf das vorhandene Kapital begrenzter
+aufgezeichneter P&L, damit die Equity-Kurve genau auf 0 endet. Das ist keine
+konfigurierbare Risikoregel, sondern Kontorealität. Verifiziert:
+`test_recorded_pnl_ends_exactly_at_zero_on_stop_out`.
+
+**13. Auswertungsfrequenz lag unter dem PPO-Rollout.**
+`eval_freq_bars: "30d"` ergab auf H1 720 Schritte, der PPO-Rollout ist 2048.
+Dasselbe unveränderte Modell wurde dreimal bewertet. Das kostete nicht nur
+Rechenzeit: die Early-Stopping-Geduld von 8 Auswertungen entsprach faktisch
+2,7 echten Updates, und das Training brach viel zu früh ab.
+→ Die Frequenz wird auf ein Vielfaches des Rollouts gerundet und die
+Rundung protokolliert.
+
+**14. Drawdown-Stopp machte Agent und Benchmark unvergleichbar.**
+Die Benchmarks liefen ohne Risikolimits über den vollen Testzeitraum, der
+Agent wurde bei 35 % Drawdown gestoppt. Seine Sharpe, CAGR und sein
+Drawdown bezogen sich damit auf einen kürzeren Zeitraum — die Zahlen standen
+nebeneinander, ohne vergleichbar zu sein.
+→ `evaluate_model` schaltet Drawdown-Stopp, Haltedauer-Limit und
+Wochenend-Flat ab, identisch zu `BENCHMARK_OVERRIDES`. Beim **Training**
+bleiben die Limits aktiv; dort sind sie Teil des Lernsignals. Ob der Stopp im
+Testzeitraum gegriffen hätte, wird über `max_drawdown` gegen
+`env.limits.max_drawdown_stop` berichtet.
+
+**15. `turnover_penalty` war drei Größenordnungen zu klein.**
+Der Default 0,0005 ergab bei 0,1 Lot eine Strafe von 0,0001
+Reward-Einheiten, während die echten Kosten eines Round-Turns bei
+ATR-Normalisierung rund 0,07 Einheiten betragen. Die Strafe war wirkungslos.
+→ Auf 0,5 kalibriert, mit der Rechnung als Kommentar in `config.yaml`.
+
+## Zusätzlich geprüft und nicht gefunden — Stufe P3
+
+- **Ausführung zum Close(i).** Konstruierter Fall: Close(i) = 100,
+  Open(i+1) = 150, Close(i+1) = 150. Der Agent darf aus der Lücke keinen
+  Gewinn ziehen (`test_fill_is_next_open_never_current_close`).
+- **Kurslücke der falschen Position zugerechnet.** Wer bereits long war,
+  nimmt die Lücke mit; wer erst zum Open einsteigt, nicht. Die Differenz
+  zwischen beiden Fällen ist exakt die Lücke
+  (`test_gap_belongs_to_previous_position`).
+- **Reward hängt von späteren Bars ab.** Alle Kurse ab Bar 3 verändern
+  lässt die Rewards der Schritte 1 und 2 bitgleich.
+- **Beobachtung enthält künftige Features.** Das Fenster endet exakt auf der
+  Entscheidungsbar; geprüft gegen die Rohmatrix.
+- **Beobachtung verlässt den deklarierten Raum.** Jede Beobachtung liegt in
+  `observation_space`, auch nach Positionswechseln.
+- **Episode läuft über eine Datenlücke.** Episodenstarts werden nur
+  innerhalb eines Segments gezogen, in dem alle Feature-Zeilen gültig sind.
+- **Drawdown über 100 %, Rendite unter −100 %.** Nach dem Stop-Out
+  ausgeschlossen.
+
+## Befunde 16–19 (gefunden beim Bau von P5)
+
+### 16. Der Eval-Modus deckte nur 65 % des Fensters ab
+
+`min_start_offset` soll die **zufälligen** Episodenstarts im Training von den
+Rändern eines Abschnitts wegschieben. Im Eval-Modus wurde er ebenfalls
+abgezogen. Auf dem H1-Validierungsfenster bedeutete das: 1.409 von 2.160
+Bars gemessen, während die Kennzahlen weiter auf das ganze Fenster
+annualisiert wurden.
+
+Die Wirkung war nicht neutral. Buy-and-Hold auf demselben Fenster wurde mit
++14,83 % und Sharpe 2,60 ausgewiesen statt mit +31,29 % und Sharpe 3,81 —
+die Messlatte für den Agenten war also um mehr als die Hälfte zu niedrig.
+Ein Agent mit Sharpe 1,4 sah damit nach „nicht weit weg" aus, obwohl er
+weniger als die Hälfte der Benchmark-Sharpe erreicht.
+
+Behoben; `test_eval_mode_covers_whole_window` und
+`test_train_mode_still_respects_min_start_offset` halten beide Seiten fest.
+
+### 17. Purge kürzer als der Feature-Warmup
+
+`walkforward.purge: "3d"` ergibt auf H1 72 Bars, der Feature-Warmup ist aber
+128 Bars. Die ersten 56 Bars jedes Fensters griffen per Indikator-Rückschau
+noch auf Bars des vorigen Fensters zu.
+
+Das ist **kein** Blick in die Zukunft — die Rückschau geht nach hinten. Es
+verletzt aber die Unabhängigkeit der Fenster: ein Testfenster beginnt mit
+Features, die das Trainingsfenster mitgeformt hat.
+
+Behoben durch `purge: "warmup"`, das den Abstand an den Warmup des jeweiligen
+Timeframes bindet. Ein kürzerer explizit gesetzter Wert erzeugt jetzt eine
+Warnung in `Resolved.warnings`.
+
+### 18. Tolerierte Datenlücken innerhalb eines Segments
+
+`max_gap_bars: 3` ließ Lücken von bis zu drei fehlenden Bars innerhalb eines
+handelbaren Abschnitts stehen. An jeder dieser Nahtstellen ging ein
+Log-Return über vier Stunden als Ein-Stunden-Bewegung in die Features ein,
+samt einer entsprechend zu großen True Range. Auf H1 betraf das 22
+Nahtstellen.
+
+Behoben durch `max_gap_bars: 0`. Damit wird jede Lücke zur Segmentgrenze.
+
+Der erste Versuch kostete 18 % der nutzbaren Historie, weil
+`min_segment_bars` eine ganze Episode pro Abschnitt verlangte und kurze
+Abschnitte komplett verwarf. Das Environment kürzt Episoden aber ohnehin auf
+das Abschnittsende. Mit `env.episode.min_length` (Standard 22 Tage) als
+Untergrenze bleiben **95,0 %** der H1-Historie nutzbar statt 82,3 %, bei
+jetzt lückenfreien Abschnitten.
+
+### 19. Early Stopping wählte den Gewinner einer Lotterie
+
+Kein Leakage, aber dieselbe Art von Fehler: ein Ergebnis, das besser aussieht
+als es ist. Der Standardfehler einer annualisierten Sharpe-Ratio ist
+`sqrt(bars_per_year / n_bars)` — auf dem 90-Tage-Validierungsfenster von H1
+sind das **±2,01**. Early Stopping wählte das Maximum aus bis zu 97
+Auswertungen; reiner Zufall erreicht dort etwa **+5,08**.
+
+Behoben durch `early_stopping.smoothing: 3`: bewertet wird der Mittelwert der
+letzten drei Auswertungen, was das Zufallsmaximum auf +2,92 senkt.
+`warn_sharpe_se` schreibt den Standardfehler des konkreten Fensters ins Log.
+Ausführlich in `docs/OVERFITTING.md`.
+
+## Der ausführbare Audit
+
+`scripts/06_leakage_audit.py` fährt acht Prüfungen auf den **echten** Daten
+und der echten Konfiguration, nicht auf synthetischen Reihen. Jede Prüfung
+verändert die Zukunft und schaut, ob sich die Vergangenheit mitbewegt.
+
+```
+python scripts/06_leakage_audit.py --timeframe M15 M30 H1 H4 D1
+```
+
+Stand auf H1, D1 und M15: **alle 8 Prüfungen bestanden.**
+
+| Prüfung | Was sie tut |
+|---|---|
+| Kausalität der Features | Alle Bars ab 60 % mit Faktor 9 verfälschen; die Features davor müssen bitgleich bleiben |
+| Warmup | Vor dem Warmup darf kein Feature einen Wert haben |
+| Scaler nur auf Train | Bars nach der Trainingsgrenze verfälschen; Zentrum und Streuung müssen unverändert bleiben |
+| Fill zum nächsten Open | Kauf vor einer Kurslücke von +50 % darf den Sprung nicht vereinnahmen |
+| Reward ohne Zukunftswissen | Bars ab i+2 verfälschen; die Rewards davor müssen bitgleich bleiben |
+| OOS gesperrt | Kein Fenster irgendeines Folds darf in den gesperrten Block reichen |
+| Purge zwischen Fenstern | Abstand ≥ konfigurierter Purge, Warnung wenn < Warmup |
+| Episoden ohne Lücken | Kein Zeitsprung innerhalb eines handelbaren Abschnitts |
+
+`tests/test_leakage_audit.py` stellt jede Prüfung zusätzlich gegen eine
+absichtlich kaputte Variante — ein Audit, der nie etwas findet, wäre
+wertlos.
+
 ## Offene Risiken der nächsten Stufen
 
 Diese sind **nicht** behoben, weil der Code dafür noch nicht existiert. Sie
 stehen hier, damit sie nicht untergehen.
 
-| Risiko | Stufe | Geplante Gegenprobe |
+| Risiko | Stufe | Stand |
 |---|---|---|
-| Ausführung zum Close(t) statt Open(t+1) — der klassische Ein-Bar-Vorsprung | P3 | Test: Fill-Preis muss exakt `open[t+1]` sein; ein auf Close(t) gefüllter Trade muss den Test brechen |
-| Reward enthält Information der Bar, auf der entschieden wurde | P3 | Test: Reward von Schritt `t` darf sich nicht ändern, wenn Bar `t+2` verändert wird |
-| Swap/Funding wird pauschal pro Bar statt pro überschrittener Rollover-Zeit berechnet | P3 | Test: Position über 3 Stunden auf H1 zahlt keinen Swap, über Mitternacht genau einen |
-| Statischer Spread ist optimistisch; echter Spread weitet sich genau dann, wenn der Agent handeln will | P3 | Stressmultiplikator im Profil; Sensitivitätsrechnung mit 2× und 3× Spread im Abschlussbericht |
-| OOS-Block wird während der Entwicklung berührt | P5 | Test: kein Index des OOS-Blocks in irgendeinem Train- oder Val-Fenster, solange `locked: true` |
-| Fold-Überlappung ohne Purge/Embargo | P5 | Test: Abstand zwischen Train-Ende und Val-Beginn ≥ `purge`; Folds disjunkt |
-| Modellauswahl über viele Varianten erzeugt einen Sieger durch Zufall | P5 | `experiment_log.py` zählt jede getestete Kombination; Multiple-Testing-Korrektur im Bericht |
-| MQL5 berechnet Features anders als Python (EMA-Initialisierung, StdDev-Divisor) | P6 | Paritätstest über Referenzvektoren, Toleranz 1e-5, Abweichung je Feature dokumentiert |
-| Tick-Volumen des Brokers ≠ Handelsvolumen von Binance — `volume_z` hat live eine andere Verteilung | P5/P6 | Walk-Forward auf MT5-Daten wiederholen; falls `volume_z` instabil, abschalten und erneut bewerten |
+| Ausführung zum Close(t) statt Open(t+1) | P3 | **behoben**, `test_fill_is_next_open_never_current_close` |
+| Reward enthält Information späterer Bars | P3 | **behoben**, `test_reward_does_not_depend_on_bar_t_plus_2` |
+| Swap pauschal pro Bar statt pro Rollover | P3 | **behoben**, 5 Tests über M5/H1/H4/D1/Funding |
+| OOS-Block wird während der Entwicklung berührt | P5 | **behoben**, `test_no_fold_touches_locked_oos` + Audit-Prüfung auf den echten Daten |
+| Fold-Überlappung ohne Purge/Embargo | P5 | **behoben**, `purge: "warmup"`, `test_purge_gap_between_windows` |
+| Modellauswahl über viele Varianten | P5 | **behoben**, im Walk-Forward-Bericht; Glättung gegen Einzel-Glückstreffer |
+| Auswertung deckt nur einen Teil des Fensters ab | P4/P5 | **behoben**, Befund 16 |
+| Features rechnen über Datenlücken hinweg | P2 | **behoben**, Befund 18 |
+| Statischer Spread unterschätzt Stressphasen | P3/P5 | Stressmultiplikator aktiv; die Sensitivitätsrechnung mit 2× und 3× Spread fehlt noch |
+| MQL5 rechnet Features anders (EMA-Initialisierung, StdDev-Divisor) | P6 | **offen** |
+| Tick-Volumen des Brokers ≠ Binance-Handelsvolumen — `volume_z` hat live eine andere Verteilung | P5/P6 | **offen** |
+| Der Spread-Stressaufschlag nutzt die realisierte Bewegung der Abrechnungsbar | P3 | **bewusst so**: der Agent sieht diese Information nicht, die Kosten werden nur konservativer. Dokumentiert in `env.py` |

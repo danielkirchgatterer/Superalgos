@@ -37,7 +37,8 @@ class RunCfg(_Base):
 
 # -------------------------------------------------------------------------- data
 class DataQualityCfg(_Base):
-    max_gap_bars: int = 3
+    # Anzahl fehlender Bars, die innerhalb eines Abschnitts toleriert wird.
+    max_gap_bars: int = 0
     max_abs_return_atr: float = 15.0
     drop_duplicates: bool = True
     fail_on_ohlc_violation: bool = False
@@ -121,6 +122,12 @@ class EpisodeCfg(_Base):
     length: TimeLike = "90d"
     random_start: bool = True
     min_start_offset: TimeLike = "30d"
+    # Kuerzeste Episode, die noch gefahren wird. Ein Abschnitt, der zwischen
+    # dieser Laenge und ``length`` liegt, wird mit gekuerzter Episode genutzt
+    # statt verworfen. Bei BTCUSD/H1 mit strikter Segmentierung an jeder
+    # Datenluecke macht das den Unterschied zwischen 82 % und 98 % nutzbarer
+    # Historie.
+    min_length: TimeLike = "22d"
 
 
 class LimitsCfg(_Base):
@@ -259,6 +266,8 @@ class EarlyStoppingCfg(_Base):
     n_eval_episodes: int = 10
     patience_evals: int = 8
     metric: Literal["sharpe", "net_return"] = "sharpe"
+    smoothing: int = Field(3, ge=1)
+    warn_sharpe_se: bool = True
 
 
 class TrainingCfg(_Base):
@@ -285,7 +294,8 @@ class WalkForwardCfg(_Base):
     val_window: TimeLike = "90d"
     test_window: TimeLike = "90d"
     step: TimeLike = "90d"
-    purge: TimeLike = "3d"
+    # "warmup" -> Abstand gleich dem Feature-Warmup des Timeframes.
+    purge: TimeLike | Literal["warmup"] = "warmup"
     min_folds: int = 3
     final_oos: FinalOOSCfg = Field(default_factory=FinalOOSCfg)
 
@@ -413,6 +423,7 @@ class ResolvedFeatures:
 @dataclass(frozen=True)
 class ResolvedEnv:
     episode_length: int
+    min_episode_length: int
     min_start_offset: int
     max_holding: int
 
@@ -501,17 +512,37 @@ def resolve(cfg: Config) -> Resolved:
             f"MACD-Perioden auf {tf.name} unbrauchbar: fast={feats.macd_fast}, slow={feats.macd_slow}. {hint}"
         )
 
+    episode_length = tf.to_bars(cfg.env.episode.length, minimum=feats.window + 2)
+    min_episode = min(
+        tf.to_bars(cfg.env.episode.min_length, minimum=feats.window + 2),
+        episode_length,
+    )
     env = ResolvedEnv(
-        episode_length=tf.to_bars(cfg.env.episode.length, minimum=feats.window + 2),
+        episode_length=episode_length,
+        min_episode_length=min_episode,
         min_start_offset=tf.to_bars(cfg.env.episode.min_start_offset, minimum=0),
         max_holding=tf.to_bars(cfg.env.limits.max_holding, minimum=1),
     )
+    # Purge: "warmup" bindet den Abstand an den Feature-Warmup. Ein kuerzerer
+    # Abstand laesst den ersten Bar des naechsten Fensters per
+    # Indikator-Rueckschau noch auf Bars des vorigen Fensters zugreifen.
+    if cfg.walkforward.purge == "warmup":
+        purge_bars = feats.warmup_bars
+    else:
+        purge_bars = tf.to_bars(cfg.walkforward.purge, minimum=0)
+        if purge_bars < feats.warmup_bars:
+            warnings.append(
+                f"walkforward.purge={cfg.walkforward.purge!r} ergibt {purge_bars} Bars, "
+                f"der Feature-Warmup ist aber {feats.warmup_bars} Bars. Die ersten "
+                f"{feats.warmup_bars - purge_bars} Bars jedes Fensters greifen per "
+                f"Indikator-Rueckschau in das vorige Fenster. purge: \"warmup\" setzen."
+            )
     wf = ResolvedWalkForward(
         train_window=tf.to_bars(cfg.walkforward.train_window),
         val_window=tf.to_bars(cfg.walkforward.val_window),
         test_window=tf.to_bars(cfg.walkforward.test_window),
         step=tf.to_bars(cfg.walkforward.step),
-        purge=tf.to_bars(cfg.walkforward.purge, minimum=0),
+        purge=purge_bars,
     )
     return Resolved(
         timeframe=tf,

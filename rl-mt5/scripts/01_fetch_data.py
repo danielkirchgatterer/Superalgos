@@ -113,7 +113,7 @@ def main() -> int:
             atr_period=res.features.atr,
             drop_duplicates=cfg.data.quality.drop_duplicates,
             fail_on_ohlc_violation=cfg.data.quality.fail_on_ohlc_violation,
-            min_segment_bars=res.features.warmup_bars + res.env.episode_length,
+            min_segment_bars=res.features.warmup_bars + res.env.min_episode_length,
             resample_incomplete_bars=rs.incomplete_bars,
         )
         path = dm.save_parquet(clean, dm.parquet_path(cache_dir, symbol, tf.name, source))

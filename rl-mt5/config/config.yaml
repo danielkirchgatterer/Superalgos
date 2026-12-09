@@ -34,7 +34,14 @@ data:
   cache_dir: artifacts/data
   # Qualitaetspruefung
   quality:
-    max_gap_bars: 3               # groessere Luecken -> harte Segmentgrenze
+    # Anzahl FEHLENDER Bars, die innerhalb eines Abschnitts noch toleriert
+    # wird. 0 heisst: jede Luecke wird zur Segmentgrenze. Bei > 0 laufen
+    # Episoden ueber die Luecke hinweg, und an der Nahtstelle geht ein
+    # Log-Return samt True Range ueber mehrere Bars als Bewegung einer
+    # einzelnen Bar in die Features ein. scripts/06_leakage_audit.py warnt
+    # dann. Auf H1 kosten 22 Luecken mit 139 Bars nur 2 % der Historie,
+    # weil env.episode.min_length kurze Abschnitte weiter nutzbar haelt.
+    max_gap_bars: 0
     max_abs_return_atr: 15.0      # Return > k*ATR -> als Ausreisser markieren
     drop_duplicates: true
     fail_on_ohlc_violation: false # true -> Abbruch statt Reparatur-Report
@@ -100,7 +107,12 @@ env:
   episode:
     length: "90d"                 # Kalenderzeit -> Bars je TF
     random_start: true
-    min_start_offset: "30d"       # Warmup nach Segmentbeginn
+    min_start_offset: "30d"
+    # Kuerzeste Episode, die noch gefahren wird. Abschnitte zwischen dieser
+    # Laenge und "length" werden mit gekuerzter Episode genutzt statt
+    # verworfen -- auf H1 mit strikter Segmentierung sind das 16 % mehr
+    # nutzbare Historie.
+    min_length: "22d"       # Warmup nach Segmentbeginn
   limits:
     max_holding: "14d"            # erzwungener Flat nach dieser Haltedauer
     max_drawdown_stop: 0.35       # Episode endet bei 35 % Equity-DD
@@ -127,7 +139,12 @@ reward:
     eta: 0.01                     # Adaptionsrate der EWMA-Momente
   penalized:
     drawdown_penalty: 0.5         # Gewicht auf Zunahme des Equity-DD
-    turnover_penalty: 0.0005      # Gewicht pro Positionswechsel
+    # Kalibrierung: bei normalize_by=atr entsprechen die echten Kosten eines
+    # Round-Turns rund 0.07 Reward-Einheiten je 0.1 Lot (Tickmill, 0.1 BTC).
+    # 0.5 verdoppelt dieses Kostensignal etwa und macht Overtrading fuer PPO
+    # ueberhaupt lernbar. Der frueher gesetzte Wert 0.0005 war drei
+    # Groessenordnungen zu klein und damit wirkungslos.
+    turnover_penalty: 0.5         # Gewicht pro gehandeltem Lot
     holding_penalty: 0.0          # Gewicht pro Bar in Position
 
 # ---------------------------------------------------------------------------
@@ -155,10 +172,19 @@ training:
     norm_reward: true
   early_stopping:
     enabled: true
-    eval_freq_bars: "30d"
-    n_eval_episodes: 10
+    eval_freq_bars: "180d"     # wird auf Vielfache des PPO-Rollouts gerundet
     patience_evals: 8             # keine Verbesserung -> Stop
     metric: sharpe                # sharpe | net_return
+
+    # Bewertet wird der Mittelwert der letzten N Auswertungen, nicht der
+    # einzelne Messwert. Der Standardfehler einer annualisierten Sharpe ist
+    # sqrt(bars_per_year / n_bars) -- auf H1 mit 90 Tagen Validierung sind das
+    # +-2,01. Das Maximum aus zwei Dutzend solcher Messungen liegt allein durch
+    # Zufall bei etwa +4,0. Ohne Glaettung waehlt Early Stopping also den
+    # Gewinner einer Lotterie statt das bessere Modell.
+    smoothing: 3
+    warn_sharpe_se: true          # Standardfehler des Fensters ins Log
+    n_eval_episodes: 10
   tensorboard_dir: artifacts/tb
 
 # ---------------------------------------------------------------------------
@@ -169,7 +195,11 @@ walkforward:
   val_window: "90d"
   test_window: "90d"
   step: "90d"                     # Rollschritt
-  purge: "3d"                     # Embargo zwischen Train/Val/Test
+  # Embargo zwischen Train/Val/Test. "warmup" setzt den Abstand auf den
+  # Feature-Warmup des jeweiligen Timeframes -- kuerzer greift der erste Bar
+  # des naechsten Fensters per Indikator-Rueckschau noch in das vorige
+  # Fenster. Auf H1 sind das 128 Bars, ein festes "3d" waere nur 72.
+  purge: "warmup"
   min_folds: 3
   final_oos:
     # Gesperrter Block. Wird von jeder Walk-Forward- und Trainingsroutine

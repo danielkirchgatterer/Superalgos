@@ -15,10 +15,10 @@ aller Kennzahlen ziehen automatisch mit (`rlmt5/timeframe.py`).
 | P0 | Config-Schema, TF-Registry, TF-Skalierung | fertig |
 | P1 | Datenbeschaffung, Qualitätsprüfung, Segmentierung | fertig |
 | P2 | Features, kausale Indikatoren, Scaler (train-only) | fertig |
-| P3 | Gymnasium-Env, Kostenmodell, Reward-Varianten | offen |
-| P4 | PPO-Training, Seeds, TensorBoard, Early Stopping | offen |
-| P5 | Walk-Forward, gesperrter OOS, Benchmarks, Kennzahlen | offen |
-| P6 | ONNX-Export, MQL5-EA, Paritätstest | offen |
+| P3 | Gymnasium-Env, Kostenmodell, Reward-Varianten | fertig |
+| P4 | PPO-Training, Seeds, TensorBoard, Early Stopping | fertig |
+| P5 | Walk-Forward, gesperrter OOS, Benchmarks, Kennzahlen | fertig |
+| P6 | ONNX-Export, MQL5-EA, Paritätstest | ONNX fertig, EA offen |
 | P7 | Demo-/Live-Runbook | offen |
 
 ## Setup
@@ -44,9 +44,55 @@ python scripts/01_fetch_data.py --source mt5 --timeframe H1
 # 2) Features prüfen (inkl. Kausalitätsgegenprobe)
 python scripts/02_inspect_features.py --timeframe H1 D1
 
+# 3) Messlatte bestimmen: Buy&Hold und Random-Policy, mit und ohne Kosten
+python scripts/03_backtest_benchmarks.py --timeframe H1 --profile tickmill ftmo
+
+# 4) Trainieren (OOS bleibt gesperrt), mehrere Seeds
+python scripts/04_train.py --timeframe H1 --reward penalized --seeds 42 1337 2024
+
+# 5) Rollierender Walk-Forward: 24 Folds, Benchmarks je Fold
+python scripts/05_walkforward.py --timeframe H1 --reward pnl diff_sharpe penalized
+
+# 6) Leakage-Audit auf den echten Daten (Rueckgabewert 1 bei Fehlschlag)
+python scripts/06_leakage_audit.py --timeframe M15 M30 H1 H4 D1
+
+# 7) Policy als ONNX exportieren, mit Manifest und Paritaetsvorlage
+python scripts/07_export_onnx.py --timeframe H1 --reward penalized
+
+# TensorBoard
+tensorboard --logdir artifacts/tb
+
 # Tests
 python -m pytest tests/ -q
 ```
+
+## Der gesperrte Out-of-Sample-Block
+
+`walkforward.final_oos.locked: true` sperrt die letzten 15 % der Historie.
+`splits.development_range` gibt sie nicht heraus, und
+`splits.assert_oos_untouched` bricht ab, wenn ein Fenster hineinreicht. Auf
+H1 sind das die Bars 68.956–81.125, also **2025-07-19 bis 2026-12-08**.
+
+Die Freigabe ist einmalig und endgültig: danach ist jede weitere
+Modellauswahl auf diesen Daten nicht mehr unverzerrt. Deshalb steht sie
+nicht in einem Skriptparameter, sondern erfordert eine Änderung in
+`config.yaml`.
+
+## Varianten zählen
+
+Jeder Trainingslauf wird in `artifacts/experiments.jsonl` protokolliert.
+Seeds zählen nicht als eigene Variante — mehrere Seeds derselben
+Konfiguration sind Wiederholungen einer Hypothese. `scripts/04_train.py`
+gibt am Ende die deflationierte Sharpe-Ratio aus: die Wahrscheinlichkeit,
+dass das beste Ergebnis nicht bloß der Gewinner einer Lotterie ist. Zur
+Orientierung, bei einer Sharpe-Streuung von 0,5 über die Varianten:
+
+| getestete Konfigurationen | annualisierte Sharpe, die reiner Zufall erreicht |
+|---|---|
+| 5 | 0,60 |
+| 20 | 0,95 |
+| 100 | 1,27 |
+| 1000 | 1,63 |
 
 ## Datenquellen
 
