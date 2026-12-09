@@ -45,7 +45,17 @@ class ExperimentEntry:
     n_trades: int | None = None
     n_observations: int | None = None
     note: str = ""
+    # Varianten-Schluessel. Der Fingerprint deckt nur die Konfiguration ab.
+    # Was ein Skript per Argument variiert -- Horizont, Entscheidungsschwelle,
+    # Modellart -- steht nicht darin und wuerde sonst zu einer einzigen
+    # Variante verschmelzen. Genau das setzt die Overfitting-Latte zu tief.
+    # Leer gelassen zaehlt der Fingerprint.
+    variant: str = ""
     hyperparams: dict = field(default_factory=dict)
+
+    @property
+    def variant_key(self) -> str:
+        return self.variant or self.fingerprint
 
     @classmethod
     def from_config(cls, cfg, *, kind: str, metrics=None, seed: int | None = None,
@@ -113,7 +123,8 @@ class ExperimentLog:
         entries = self.entries(kind=kind)
         return {
             "runs": len(entries),
-            "distinct_configs": len({e.fingerprint for e in entries}),
+            "distinct_configs": len({e.variant_key for e in entries}),
+            "distinct_fingerprints": len({e.fingerprint for e in entries}),
             "timeframes": len({e.timeframe for e in entries}),
             "reward_kinds": len({e.reward_kind for e in entries}),
             "cost_profiles": len({e.cost_profile for e in entries}),

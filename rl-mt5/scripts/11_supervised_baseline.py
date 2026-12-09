@@ -199,6 +199,12 @@ def main() -> int:
                          f"min_hold={cfg.resolved.env.min_holding} "
                          f"thr={t:.2f} Fold {x.get('fold')}",
                 )
+                # Horizont, Schwelle und Modellart sind nicht im Fingerprint:
+                # sie sind Skript-Argumente. Ohne sie waeren 168 Laeufe drei
+                # Varianten, und die Latte entsprechend zu tief.
+                e.variant = (f"supervised|{cfg.fingerprint()}|{tf}|{args.kind}"
+                             f"|{args.features}|h{args.horizon}"
+                             f"|mh{cfg.resolved.env.min_holding}|thr{t:.2f}")
                 e.sharpe = x.get("sharpe")
                 e.net_return = x.get("net_return")
                 e.max_drawdown = x.get("max_drawdown")
