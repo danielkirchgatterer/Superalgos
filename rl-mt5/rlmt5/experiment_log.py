@@ -55,7 +55,19 @@ class ExperimentEntry:
 
     @property
     def variant_key(self) -> str:
-        return self.variant or self.fingerprint
+        """Schluessel, der eine Hypothese identifiziert.
+
+        Bevorzugt ``variant``. Fuer Eintraege, die vor dessen Einfuehrung
+        geschrieben wurden, wird er aus Fingerprint und Notiz rekonstruiert:
+        die Notiz nennt Horizont, Bremse und Schwelle, nur die Foldnummer
+        muss weg. Ohne diese Rekonstruktion verschmelzen alte Laeufe zu einer
+        Variante je Konfiguration, und die Overfitting-Latte faellt zu tief
+        aus -- der Fehler, den dieses Feld verhindern soll.
+        """
+        if self.variant:
+            return self.variant
+        kopf = self.note.split(" Fold ")[0].strip()
+        return f"{self.fingerprint}|{kopf}" if kopf else self.fingerprint
 
     @classmethod
     def from_config(cls, cfg, *, kind: str, metrics=None, seed: int | None = None,
