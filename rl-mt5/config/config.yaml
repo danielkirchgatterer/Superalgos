@@ -1,0 +1,207 @@
+# ============================================================================
+#  RL-PPO BTCUSD -> MT5  |  Hauptkonfiguration
+# ============================================================================
+#  TIMEFRAME ist der zentrale Parameter. Alles Zeitabhaengige unten ist
+#  entweder in Bars (int) oder in Kalenderzeit (String "90d", "12h", "30m")
+#  angegeben. Kalenderzeit-Angaben werden beim Laden der Config automatisch
+#  in Bars des gewaehlten TF umgerechnet (siehe rlmt5/timeframe.py).
+#  -> TIMEFRAME aendern genuegt. Nichts anderes muss angepasst werden.
+# ============================================================================
+
+timeframe: H1          # M1 M5 M15 M30 H1 H4 D1
+
+run:
+  name: baseline
+  seed: 42
+  seeds: [42, 1337, 2024]      # Mehrere Seeds fuer Training/Benchmarks
+  artifacts_dir: artifacts
+  deterministic_eval: true
+
+# ---------------------------------------------------------------------------
+# DATEN
+# ---------------------------------------------------------------------------
+data:
+  # Primaerquelle fuer Entwicklung/Forschung (laeuft in jeder Umgebung):
+  #   binance_vision -> oeffentliche Binance-Archive, M1 ab 2017-08,
+  #                     wird auf den Ziel-TF resampelt (kausal, nur Close-Daten)
+  # Produktionsquelle (nur Windows + laufendes MT5-Terminal):
+  #   mt5            -> Broker-Daten, auf denen spaeter gehandelt wird
+  source: binance_vision          # binance_vision | mt5 | parquet
+  symbol: BTCUSDT                 # Quell-Symbol (Binance)
+  mt5_symbol: BTCUSD              # Broker-Symbol (MT5). Exakten Namen pruefen!
+  start: "2017-09-01"
+  end: "2026-12-01"
+  cache_dir: artifacts/data
+  # Qualitaetspruefung
+  quality:
+    max_gap_bars: 3               # groessere Luecken -> harte Segmentgrenze
+    max_abs_return_atr: 15.0      # Return > k*ATR -> als Ausreisser markieren
+    drop_duplicates: true
+    fail_on_ohlc_violation: false # true -> Abbruch statt Reparatur-Report
+  # Cross-Check der Broker-Daten gegen eine zweite Quelle (optional)
+  cross_check:
+    enabled: false
+    source: coinbase              # api.exchange.coinbase.com, BTC-USD
+    max_median_rel_dev: 0.005     # 0.5 % Median-Abweichung noch akzeptabel
+
+# ---------------------------------------------------------------------------
+# FEATURES
+#   period_mode: bars -> Perioden sind TF-unabhaengig in Bars konstant
+#                        (14 Bars ATR bleibt 14 Bars, egal ob M5 oder D1)
+#                time -> Perioden entsprechen fester Kalenderzeit
+#                        (ATR "14d" -> 336 Bars bei H1, 14 Bars bei D1)
+#   Einzelwerte duerfen immer auch explizit als "14d" / 14 angegeben werden.
+# ---------------------------------------------------------------------------
+features:
+  period_mode: bars
+  window: 32                      # Rollfenster N (Bars) in der Observation
+  set:
+    log_return: true
+    atr_normalized_range: true    # (high-low)/ATR
+    atr_normalized_body: true     # (close-open)/ATR
+    atr_normalized_close_dist: true  # (close - SMA)/ATR
+    rsi: true
+    macd: true
+    bollinger_width: true
+    volume_zscore: true
+    atr_relative: true            # ATR / Close  (Volatilitaetsniveau)
+  periods:
+    atr: 14
+    rsi: 14
+    macd_fast: 12
+    macd_slow: 26
+    macd_signal: 9
+    bollinger: 20
+    bollinger_std: 2.0
+    sma_dist: 50
+    volume_z: 96                  # Fensterlaenge Volumen-Z-Score
+  clip:
+    enabled: true
+    sigma: 5.0                    # Winsorizing in Scaler-Einheiten
+  scaler:
+    kind: robust                  # robust (Median/IQR) | standard (Mean/Std)
+    fit_on: train_only            # harte Vorgabe: kein Leakage
+    export_json: true             # fuer MQL5-Paritaet
+
+# ---------------------------------------------------------------------------
+# ENVIRONMENT
+# ---------------------------------------------------------------------------
+env:
+  actions: discrete3              # discrete3 (Long/Flat/Short) | continuous
+  initial_equity: 10000.0
+  position_size:
+    mode: fixed_lot               # fixed_lot | risk_pct
+    lot: 0.10                     # in Lots (Contract Size siehe Kostenprofil)
+    risk_pct: 1.0                 # nur bei risk_pct: Risiko je Trade in %
+    atr_stop_mult: 2.0            # nur bei risk_pct: Stopdistanz = k * ATR
+  execution:
+    # Harte Regel: Entscheidung auf Close(t), Ausfuehrung auf Open(t+1)
+    fill: next_open
+  episode:
+    length: "90d"                 # Kalenderzeit -> Bars je TF
+    random_start: true
+    min_start_offset: "30d"       # Warmup nach Segmentbeginn
+  limits:
+    max_holding: "14d"            # erzwungener Flat nach dieser Haltedauer
+    max_drawdown_stop: 0.35       # Episode endet bei 35 % Equity-DD
+    flat_on_episode_end: true
+  observation:
+    include_position: true
+    include_unrealized_pnl_atr: true   # offener PnL in ATR-Einheiten
+    include_bars_in_position: true     # normiert auf max_holding
+
+# ---------------------------------------------------------------------------
+# KOSTEN  (Profil-Datei unter config/costs/)
+# ---------------------------------------------------------------------------
+costs:
+  profile: tickmill               # tickmill | ftmo | binance_futures | coinbase
+
+# ---------------------------------------------------------------------------
+# REWARD
+# ---------------------------------------------------------------------------
+reward:
+  kind: pnl                       # pnl | diff_sharpe | penalized
+  scale: 1.0                      # Multiplikator (Reward-Skalierung fuer PPO)
+  normalize_by: atr               # none | atr | equity
+  diff_sharpe:
+    eta: 0.01                     # Adaptionsrate der EWMA-Momente
+  penalized:
+    drawdown_penalty: 0.5         # Gewicht auf Zunahme des Equity-DD
+    turnover_penalty: 0.0005      # Gewicht pro Positionswechsel
+    holding_penalty: 0.0          # Gewicht pro Bar in Position
+
+# ---------------------------------------------------------------------------
+# TRAINING
+# ---------------------------------------------------------------------------
+training:
+  total_timesteps: 1000000
+  algo: PPO
+  policy: MlpPolicy
+  hyperparams:
+    learning_rate: 0.00005
+    n_steps: 2048
+    batch_size: 256
+    n_epochs: 10
+    gamma: 0.999
+    gae_lambda: 0.95
+    clip_range: 0.2
+    ent_coef: 0.005
+    vf_coef: 0.5
+    max_grad_norm: 0.5
+  net_arch: [128, 128]
+  normalize_advantage: true
+  vecnormalize:
+    enabled: false                # Features sind bereits skaliert
+    norm_reward: true
+  early_stopping:
+    enabled: true
+    eval_freq_bars: "30d"
+    n_eval_episodes: 10
+    patience_evals: 8             # keine Verbesserung -> Stop
+    metric: sharpe                # sharpe | net_return
+  tensorboard_dir: artifacts/tb
+
+# ---------------------------------------------------------------------------
+# VALIDIERUNG
+# ---------------------------------------------------------------------------
+walkforward:
+  train_window: "540d"
+  val_window: "90d"
+  test_window: "90d"
+  step: "90d"                     # Rollschritt
+  purge: "3d"                     # Embargo zwischen Train/Val/Test
+  min_folds: 3
+  final_oos:
+    # Gesperrter Block. Wird von jeder Walk-Forward- und Trainingsroutine
+    # ausgeschlossen, solange locked true ist.
+    enabled: true
+    fraction: 0.15                # letzte 15 % der Historie
+    locked: true                  # NUR manuell auf false setzen, einmalig
+
+evaluation:
+  benchmarks:
+    buy_and_hold: true
+    random_policy: true
+    random_seeds: 20
+  metrics_rf_rate: 0.0            # risikofreier Satz p.a. fuer Sharpe
+  report_dir: artifacts/reports
+
+# ---------------------------------------------------------------------------
+# MULTI-TIMEFRAME-VERGLEICH
+# ---------------------------------------------------------------------------
+multi_tf:
+  timeframes: [M15, M30, H1, H4, D1]
+  reward_kinds: [pnl, diff_sharpe, penalized]
+  report: artifacts/reports/multi_tf_comparison.csv
+
+# ---------------------------------------------------------------------------
+# EXPORT / MT5
+# ---------------------------------------------------------------------------
+export:
+  onnx_dir: artifacts/onnx
+  onnx_opset: 15
+  deterministic: true             # argmax statt Sampling
+  parity:
+    reference_bars: 500           # Referenz-Feature-Vektoren fuer MQL5-Test
+    tolerance_feature: 1.0e-5
+    tolerance_action_mismatch: 0.0

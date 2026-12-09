@@ -1,0 +1,535 @@
+"""Konfigurations-Schema und TF-Aufloesung.
+
+Alle Zeitangaben der Config werden hier einmal zentral in Bars des gewaehlten
+Timeframes aufgeloest (``Config.resolved``). Jede andere Komponente nutzt
+ausschliesslich die aufgeloesten Werte und rechnet selbst nicht mit Zeit.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .timeframe import Timeframe, TimeframeRegistry
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+TimeLike = int | float | str
+
+
+class _Base(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=False)
+
+
+# --------------------------------------------------------------------------- run
+class RunCfg(_Base):
+    name: str = "baseline"
+    seed: int = 42
+    seeds: list[int] = Field(default_factory=lambda: [42])
+    artifacts_dir: str = "artifacts"
+    deterministic_eval: bool = True
+
+
+# -------------------------------------------------------------------------- data
+class DataQualityCfg(_Base):
+    max_gap_bars: int = 3
+    max_abs_return_atr: float = 15.0
+    drop_duplicates: bool = True
+    fail_on_ohlc_violation: bool = False
+
+
+class CrossCheckCfg(_Base):
+    enabled: bool = False
+    source: Literal["coinbase"] = "coinbase"
+    max_median_rel_dev: float = 0.005
+
+
+class DataCfg(_Base):
+    source: Literal["binance_vision", "mt5", "parquet"] = "binance_vision"
+    symbol: str = "BTCUSDT"
+    mt5_symbol: str = "BTCUSD"
+    start: str
+    end: str
+    cache_dir: str = "artifacts/data"
+    quality: DataQualityCfg = Field(default_factory=DataQualityCfg)
+    cross_check: CrossCheckCfg = Field(default_factory=CrossCheckCfg)
+
+
+# ---------------------------------------------------------------------- features
+class FeatureSetCfg(_Base):
+    log_return: bool = True
+    atr_normalized_range: bool = True
+    atr_normalized_body: bool = True
+    atr_normalized_close_dist: bool = True
+    rsi: bool = True
+    macd: bool = True
+    bollinger_width: bool = True
+    volume_zscore: bool = True
+    atr_relative: bool = True
+
+
+class PeriodsCfg(_Base):
+    atr: TimeLike = 14
+    rsi: TimeLike = 14
+    macd_fast: TimeLike = 12
+    macd_slow: TimeLike = 26
+    macd_signal: TimeLike = 9
+    bollinger: TimeLike = 20
+    bollinger_std: float = 2.0
+    sma_dist: TimeLike = 50
+    volume_z: TimeLike = 96
+
+
+class ClipCfg(_Base):
+    enabled: bool = True
+    sigma: float = 5.0
+
+
+class ScalerCfg(_Base):
+    kind: Literal["robust", "standard"] = "robust"
+    fit_on: Literal["train_only"] = "train_only"   # bewusst ohne Alternative
+    export_json: bool = True
+
+
+class FeaturesCfg(_Base):
+    period_mode: Literal["bars", "time"] = "bars"
+    window: TimeLike = 32
+    set: FeatureSetCfg = Field(default_factory=FeatureSetCfg)
+    periods: PeriodsCfg = Field(default_factory=PeriodsCfg)
+    clip: ClipCfg = Field(default_factory=ClipCfg)
+    scaler: ScalerCfg = Field(default_factory=ScalerCfg)
+
+
+# --------------------------------------------------------------------------- env
+class PositionSizeCfg(_Base):
+    mode: Literal["fixed_lot", "risk_pct"] = "fixed_lot"
+    lot: float = 0.10
+    risk_pct: float = 1.0
+    atr_stop_mult: float = 2.0
+
+
+class ExecutionCfg(_Base):
+    fill: Literal["next_open"] = "next_open"       # harte Vorgabe, kein Alias
+
+
+class EpisodeCfg(_Base):
+    length: TimeLike = "90d"
+    random_start: bool = True
+    min_start_offset: TimeLike = "30d"
+
+
+class LimitsCfg(_Base):
+    max_holding: TimeLike = "14d"
+    max_drawdown_stop: float = 0.35
+    flat_on_episode_end: bool = True
+    force_flat_before_weekend: bool = False
+
+
+class ObservationCfg(_Base):
+    include_position: bool = True
+    include_unrealized_pnl_atr: bool = True
+    include_bars_in_position: bool = True
+
+
+class EnvCfg(_Base):
+    actions: Literal["discrete3", "continuous"] = "discrete3"
+    initial_equity: float = 10_000.0
+    position_size: PositionSizeCfg = Field(default_factory=PositionSizeCfg)
+    execution: ExecutionCfg = Field(default_factory=ExecutionCfg)
+    episode: EpisodeCfg = Field(default_factory=EpisodeCfg)
+    limits: LimitsCfg = Field(default_factory=LimitsCfg)
+    observation: ObservationCfg = Field(default_factory=ObservationCfg)
+
+
+# ------------------------------------------------------------------------- costs
+class CostsRefCfg(_Base):
+    profile: str = "tickmill"
+
+
+class SpreadCfg(_Base):
+    mode: Literal["fixed_usd", "fixed_points", "from_data"] = "fixed_usd"
+    typical_usd: float = 25.0
+    min_usd: float = 10.0
+    stress_multiplier: float = 1.0
+    stress_return_atr: float = 2.0
+
+
+class CommissionCfg(_Base):
+    mode: Literal["per_lot_per_side", "percent_of_notional_per_side", "none"] = "none"
+    usd_per_lot_per_side: float = 0.0
+    pct_per_side: float = 0.0
+
+
+class SlippageCfg(_Base):
+    mode: Literal["fixed_usd", "none"] = "none"
+    usd_per_side: float = 0.0
+
+
+class SwapCfg(_Base):
+    mode: Literal["percent_per_year", "points_per_night", "funding_rate", "none"] = "none"
+    long_pct_per_year: float = 0.0
+    short_pct_per_year: float = 0.0
+    long_points_per_night: float = 0.0
+    short_points_per_night: float = 0.0
+    free_days: int = 0
+    triple_day: int | None = None
+    rollover_hour_broker: int = 0
+    funding_pct_per_interval: float = 0.0
+    funding_interval_hours: int = 8
+
+
+class ConstraintsCfg(_Base):
+    weekend_holding_allowed: bool = True
+
+
+class CostProfile(_Base):
+    """Inhalt einer Datei unter ``config/costs/``."""
+
+    name: str
+    venue: Literal["cfd", "perp", "spot"] = "cfd"
+    quote_currency: str = "USD"
+    account_currency: str = "USD"
+    contract_size: float = 1.0
+    min_lot: float = 0.01
+    lot_step: float = 0.01
+    max_lot: float = 10.0
+    leverage: float = 1.0
+    spread: SpreadCfg = Field(default_factory=SpreadCfg)
+    commission: CommissionCfg = Field(default_factory=CommissionCfg)
+    slippage: SlippageCfg = Field(default_factory=SlippageCfg)
+    swap: SwapCfg = Field(default_factory=SwapCfg)
+    constraints: ConstraintsCfg = Field(default_factory=ConstraintsCfg)
+
+    @classmethod
+    def load(cls, profile: str, root: Path | None = None) -> "CostProfile":
+        root = root or (PROJECT_ROOT / "config" / "costs")
+        path = Path(profile) if str(profile).endswith((".yaml", ".yml")) else root / f"{profile}.yaml"
+        if not path.exists():
+            available = sorted(p.stem for p in root.glob("*.yaml"))
+            raise FileNotFoundError(f"Kostenprofil {profile!r} nicht gefunden ({path}). Verfuegbar: {available}")
+        return cls.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+# ------------------------------------------------------------------------ reward
+class DiffSharpeCfg(_Base):
+    eta: float = 0.01
+
+
+class PenalizedCfg(_Base):
+    drawdown_penalty: float = 0.5
+    turnover_penalty: float = 0.0005
+    holding_penalty: float = 0.0
+
+
+class RewardCfg(_Base):
+    kind: Literal["pnl", "diff_sharpe", "penalized"] = "pnl"
+    scale: float = 1.0
+    normalize_by: Literal["none", "atr", "equity"] = "atr"
+    diff_sharpe: DiffSharpeCfg = Field(default_factory=DiffSharpeCfg)
+    penalized: PenalizedCfg = Field(default_factory=PenalizedCfg)
+
+
+# ---------------------------------------------------------------------- training
+class HyperCfg(_Base):
+    learning_rate: float = 5e-5
+    n_steps: int = 2048
+    batch_size: int = 256
+    n_epochs: int = 10
+    gamma: float = 0.999
+    gae_lambda: float = 0.95
+    clip_range: float = 0.2
+    ent_coef: float = 0.005
+    vf_coef: float = 0.5
+    max_grad_norm: float = 0.5
+
+
+class VecNormCfg(_Base):
+    enabled: bool = False
+    norm_reward: bool = True
+
+
+class EarlyStoppingCfg(_Base):
+    enabled: bool = True
+    eval_freq_bars: TimeLike = "30d"
+    n_eval_episodes: int = 10
+    patience_evals: int = 8
+    metric: Literal["sharpe", "net_return"] = "sharpe"
+
+
+class TrainingCfg(_Base):
+    total_timesteps: int = 1_000_000
+    algo: Literal["PPO"] = "PPO"
+    policy: str = "MlpPolicy"
+    hyperparams: HyperCfg = Field(default_factory=HyperCfg)
+    net_arch: list[int] = Field(default_factory=lambda: [128, 128])
+    normalize_advantage: bool = True
+    vecnormalize: VecNormCfg = Field(default_factory=VecNormCfg)
+    early_stopping: EarlyStoppingCfg = Field(default_factory=EarlyStoppingCfg)
+    tensorboard_dir: str = "artifacts/tb"
+
+
+# ------------------------------------------------------------------ walk-forward
+class FinalOOSCfg(_Base):
+    enabled: bool = True
+    fraction: float = 0.15
+    locked: bool = True
+
+
+class WalkForwardCfg(_Base):
+    train_window: TimeLike = "540d"
+    val_window: TimeLike = "90d"
+    test_window: TimeLike = "90d"
+    step: TimeLike = "90d"
+    purge: TimeLike = "3d"
+    min_folds: int = 3
+    final_oos: FinalOOSCfg = Field(default_factory=FinalOOSCfg)
+
+
+class BenchmarksCfg(_Base):
+    buy_and_hold: bool = True
+    random_policy: bool = True
+    random_seeds: int = 20
+
+
+class EvaluationCfg(_Base):
+    benchmarks: BenchmarksCfg = Field(default_factory=BenchmarksCfg)
+    metrics_rf_rate: float = 0.0
+    report_dir: str = "artifacts/reports"
+
+
+class MultiTFCfg(_Base):
+    timeframes: list[str] = Field(default_factory=lambda: ["H1"])
+    reward_kinds: list[str] = Field(default_factory=lambda: ["pnl"])
+    report: str = "artifacts/reports/multi_tf_comparison.csv"
+
+
+class ParityCfg(_Base):
+    reference_bars: int = 500
+    tolerance_feature: float = 1e-5
+    tolerance_action_mismatch: float = 0.0
+
+
+class ExportCfg(_Base):
+    onnx_dir: str = "artifacts/onnx"
+    onnx_opset: int = 15
+    deterministic: bool = True
+    parity: ParityCfg = Field(default_factory=ParityCfg)
+
+
+# ------------------------------------------------------------------------ Config
+class Config(_Base):
+    timeframe: str = "H1"
+    run: RunCfg = Field(default_factory=RunCfg)
+    data: DataCfg
+    features: FeaturesCfg = Field(default_factory=FeaturesCfg)
+    env: EnvCfg = Field(default_factory=EnvCfg)
+    costs: CostsRefCfg = Field(default_factory=CostsRefCfg)
+    reward: RewardCfg = Field(default_factory=RewardCfg)
+    training: TrainingCfg = Field(default_factory=TrainingCfg)
+    walkforward: WalkForwardCfg = Field(default_factory=WalkForwardCfg)
+    evaluation: EvaluationCfg = Field(default_factory=EvaluationCfg)
+    multi_tf: MultiTFCfg = Field(default_factory=MultiTFCfg)
+    export: ExportCfg = Field(default_factory=ExportCfg)
+
+    @field_validator("timeframe")
+    @classmethod
+    def _upper(cls, v: str) -> str:
+        return v.upper()
+
+    @model_validator(mode="after")
+    def _check_timeframe_known(self) -> "Config":
+        TimeframeRegistry.load().get(self.timeframe)       # wirft bei Unbekannt
+        return self
+
+    # -- Laden ---------------------------------------------------------------
+    @classmethod
+    def load(cls, path: str | Path | None = None, overrides: dict[str, Any] | None = None) -> "Config":
+        path = Path(path) if path else PROJECT_ROOT / "config" / "config.yaml"
+        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        if overrides:
+            raw = _deep_merge(raw, overrides)
+        return cls.model_validate(raw)
+
+    # -- Aufloesung ----------------------------------------------------------
+    @property
+    def tf(self) -> Timeframe:
+        return TimeframeRegistry.load().get(self.timeframe)
+
+    @property
+    def cost_profile(self) -> CostProfile:
+        return CostProfile.load(self.costs.profile)
+
+    @property
+    def resolved(self) -> "Resolved":
+        return resolve(self)
+
+    def fingerprint(self) -> str:
+        """Stabiler Hash der Konfiguration. Identifiziert eine Variante."""
+        payload = json.dumps(self.model_dump(mode="json"), sort_keys=True)
+        return hashlib.sha256(payload.encode()).hexdigest()[:12]
+
+    def with_overrides(self, overrides: dict[str, Any]) -> "Config":
+        merged = _deep_merge(self.model_dump(mode="json"), overrides)
+        return Config.model_validate(merged)
+
+    def artifacts(self, *parts: str) -> Path:
+        p = PROJECT_ROOT / self.run.artifacts_dir
+        for part in parts:
+            p = p / part
+        return p
+
+
+# ---------------------------------------------------------------------- Resolved
+@dataclass(frozen=True)
+class ResolvedFeatures:
+    window: int
+    atr: int
+    rsi: int
+    macd_fast: int
+    macd_slow: int
+    macd_signal: int
+    bollinger: int
+    bollinger_std: float
+    sma_dist: int
+    volume_z: int
+
+    @property
+    def warmup_bars(self) -> int:
+        """Bars, die vor dem ersten gueltigen Feature-Vektor verworfen werden.
+
+        Entspricht dem laengsten Indikatorfenster plus dem Rollfenster. Wird
+        von Env und Walk-Forward genutzt, um Warmup-Bereiche auszuschliessen.
+        """
+        longest = max(self.atr, self.rsi, self.macd_slow + self.macd_signal,
+                      self.bollinger, self.sma_dist, self.volume_z)
+        return longest + self.window
+
+
+@dataclass(frozen=True)
+class ResolvedEnv:
+    episode_length: int
+    min_start_offset: int
+    max_holding: int
+
+
+@dataclass(frozen=True)
+class ResolvedWalkForward:
+    train_window: int
+    val_window: int
+    test_window: int
+    step: int
+    purge: int
+
+    @property
+    def fold_span(self) -> int:
+        return self.train_window + self.purge + self.val_window + self.purge + self.test_window
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """Alle zeitabhaengigen Groessen in Bars des gewaehlten Timeframes."""
+
+    timeframe: Timeframe
+    features: ResolvedFeatures
+    env: ResolvedEnv
+    walkforward: ResolvedWalkForward
+    eval_freq_bars: int
+    bars_per_year: float = field(default=0.0)
+    annualization_sqrt: float = field(default=0.0)
+    warnings: tuple[str, ...] = field(default=())
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "timeframe": self.timeframe.name,
+            "minutes_per_bar": self.timeframe.minutes,
+            "bars_per_day": self.timeframe.bars_per_day,
+            "bars_per_year": self.bars_per_year,
+            "annualization_sqrt": self.annualization_sqrt,
+            "features": self.features.__dict__ | {"warmup_bars": self.features.warmup_bars},
+            "env": self.env.__dict__,
+            "walkforward": self.walkforward.__dict__ | {"fold_span": self.walkforward.fold_span},
+            "eval_freq_bars": self.eval_freq_bars,
+            "warnings": list(self.warnings),
+        }
+
+
+def resolve(cfg: Config) -> Resolved:
+    tf = cfg.tf
+    mode = cfg.features.period_mode
+    p = cfg.features.periods
+
+    warnings: list[str] = []
+
+    def _period(field_name: str, value: TimeLike, minimum: int = 2) -> int:
+        bars, clamped = tf.scale_period_checked(value, mode=mode, minimum=minimum)
+        if clamped:
+            warnings.append(
+                f"features.periods.{field_name}={value!r} ergibt auf {tf.name} weniger als "
+                f"{minimum} Bars und wurde auf {minimum} geklemmt. Das Feature verliert seine "
+                f"beabsichtigte Bedeutung - setze einen expliziten Zeitwert (z. B. '14d') "
+                f"oder deaktiviere es fuer diesen Timeframe."
+            )
+        return bars
+
+    feats = ResolvedFeatures(
+        window=tf.to_bars(cfg.features.window, minimum=1),
+        atr=_period("atr", p.atr),
+        rsi=_period("rsi", p.rsi),
+        macd_fast=_period("macd_fast", p.macd_fast),
+        macd_slow=_period("macd_slow", p.macd_slow, minimum=3),
+        macd_signal=_period("macd_signal", p.macd_signal),
+        bollinger=_period("bollinger", p.bollinger),
+        bollinger_std=float(p.bollinger_std),
+        sma_dist=_period("sma_dist", p.sma_dist),
+        volume_z=_period("volume_z", p.volume_z),
+    )
+    if feats.macd_slow <= feats.macd_fast:
+        hint = (
+            f"Im Modus period_mode='time' werden numerische Perioden als H1-Bars gelesen und "
+            f"auf {tf.name} umgerechnet; MACD {p.macd_fast}/{p.macd_slow} fallen dabei unter die "
+            f"Aufloesung dieses Timeframes. Setze explizite Zeitwerte, z. B. macd_fast: '12d', "
+            f"macd_slow: '26d', macd_signal: '9d', oder nutze period_mode: 'bars'."
+            if mode == "time" else
+            f"Setze features.periods.macd_slow groesser als macd_fast."
+        )
+        raise ValueError(
+            f"MACD-Perioden auf {tf.name} unbrauchbar: fast={feats.macd_fast}, slow={feats.macd_slow}. {hint}"
+        )
+
+    env = ResolvedEnv(
+        episode_length=tf.to_bars(cfg.env.episode.length, minimum=feats.window + 2),
+        min_start_offset=tf.to_bars(cfg.env.episode.min_start_offset, minimum=0),
+        max_holding=tf.to_bars(cfg.env.limits.max_holding, minimum=1),
+    )
+    wf = ResolvedWalkForward(
+        train_window=tf.to_bars(cfg.walkforward.train_window),
+        val_window=tf.to_bars(cfg.walkforward.val_window),
+        test_window=tf.to_bars(cfg.walkforward.test_window),
+        step=tf.to_bars(cfg.walkforward.step),
+        purge=tf.to_bars(cfg.walkforward.purge, minimum=0),
+    )
+    return Resolved(
+        timeframe=tf,
+        features=feats,
+        env=env,
+        walkforward=wf,
+        eval_freq_bars=tf.to_bars(cfg.training.early_stopping.eval_freq_bars),
+        bars_per_year=tf.bars_per_year,
+        annualization_sqrt=tf.annualization_sqrt,
+        warnings=tuple(warnings),
+    )
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out

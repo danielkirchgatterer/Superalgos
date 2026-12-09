@@ -1,0 +1,46 @@
+# Zentrale Timeframe-Registry.
+# Einzige Quelle der Wahrheit fuer alles Zeitabhaengige.
+#
+# minutes        : Minuten pro Bar
+# mt5_timeframe  : Konstantenname in MQL5 / MetaTrader5-Python
+# binance_interval: Interval-String der Binance-Public-Data-Archive
+# market_hours   : 24x7 (Krypto) -> 1440 Handelsminuten/Tag, 365 Tage/Jahr
+#
+# bars_per_day / bars_per_year werden in timeframe.py aus minutes + market_hours
+# berechnet, NICHT hier hart kodiert. Hier stehen nur TF-spezifische Defaults.
+
+market_hours:
+  # Krypto-CFDs: Tickmill/FTMO unterbrechen typischerweise kurz (Broker-Maintenance),
+  # das ist fuer die Annualisierung vernachlaessigbar. trading_days_per_year = 365.
+  minutes_per_day: 1440
+  days_per_year: 365
+
+timeframes:
+  M1:
+    minutes: 1
+    mt5_timeframe: TIMEFRAME_M1
+    binance_interval: 1m
+  M5:
+    minutes: 5
+    mt5_timeframe: TIMEFRAME_M5
+    binance_interval: 5m
+  M15:
+    minutes: 15
+    mt5_timeframe: TIMEFRAME_M15
+    binance_interval: 15m
+  M30:
+    minutes: 30
+    mt5_timeframe: TIMEFRAME_M30
+    binance_interval: 30m
+  H1:
+    minutes: 60
+    mt5_timeframe: TIMEFRAME_H1
+    binance_interval: 1h
+  H4:
+    minutes: 240
+    mt5_timeframe: TIMEFRAME_H4
+    binance_interval: 4h
+  D1:
+    minutes: 1440
+    mt5_timeframe: TIMEFRAME_D1
+    binance_interval: 1d

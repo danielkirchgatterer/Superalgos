@@ -1,0 +1,14 @@
+numpy>=1.26
+pandas>=2.2
+pyarrow>=16
+pyyaml>=6
+pydantic>=2.7
+gymnasium>=1.0
+stable-baselines3>=2.4
+torch>=2.4
+onnx>=1.16
+onnxruntime>=1.18
+tensorboard>=2.16
+pytest>=8
+# Nur auf Windows, fuer Broker-Daten und Live-Betrieb:
+# MetaTrader5>=5.0.45

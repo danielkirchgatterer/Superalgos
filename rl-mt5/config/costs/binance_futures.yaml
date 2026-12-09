@@ -1,0 +1,35 @@
+# Binance USDT-M Perpetual BTCUSDT (Referenzprofil, kein MT5)
+# Recherchestand 2026-12-09, nur Drittquellen (offizielle Seiten geoblockt).
+# STATUS: unverified | assumption
+name: binance_futures
+venue: perp
+quote_currency: USDT
+account_currency: USDT
+
+contract_size: 1.0          # frei skalierbar, 1 "Lot" = 1 BTC      [assumption]
+min_lot: 0.001              #                                       [assumption]
+lot_step: 0.001             #                                       [assumption]
+max_lot: 100.0              #                                       [assumption]
+leverage: 20                #                                       [assumption]
+
+spread:
+  mode: fixed_usd
+  typical_usd: 1.0          # cross-venue "unter 1 bp" -> bei 50k ~5 USD;
+                            # konservativ 1 USD am Top-of-Book       [assumption]
+  min_usd: 0.1              # Tickgroesse                           [assumption]
+  stress_multiplier: 5.0    # Volatilitaet weitet Spread ca. 2.2x+   [unverified]
+  stress_return_atr: 2.0    #                                       [assumption]
+
+commission:
+  mode: percent_of_notional_per_side
+  pct_per_side: 0.05        # Taker VIP0                            [unverified]
+
+slippage:
+  mode: fixed_usd
+  usd_per_side: 2.0         #                                       [assumption]
+
+swap:
+  mode: funding_rate        # Perp-Funding statt Swap
+  funding_pct_per_interval: 0.01   # Basissatz je 8 h               [unverified]
+  funding_interval_hours: 8        # 00:00 / 08:00 / 16:00 UTC      [unverified]
+  # Vorzeichen: positives Funding -> Long zahlt, Short erhaelt.

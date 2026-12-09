@@ -1,0 +1,33 @@
+# Coinbase Advanced Trade BTC-USD Spot (Referenzprofil, kein MT5)
+# Recherchestand 2026-12-09, nur Drittquellen (offizielle Staffel nur im
+# eingeloggten Bereich). Angaben zur untersten Volumenstufe widerspruechlich
+# (0.40/0.60, 0.50/0.90, 0.60/1.20) -> konservativster Wert gewaehlt.
+# STATUS: unverified | assumption
+name: coinbase
+venue: spot
+quote_currency: USD
+account_currency: USD
+
+contract_size: 1.0
+min_lot: 0.0001
+lot_step: 0.0001
+max_lot: 100.0
+leverage: 1                 # Spot, kein Hebel
+
+spread:
+  mode: fixed_usd
+  typical_usd: 1.0          #                                       [assumption]
+  min_usd: 0.01             #                                       [assumption]
+  stress_multiplier: 5.0    #                                       [assumption]
+  stress_return_atr: 2.0    #                                       [assumption]
+
+commission:
+  mode: percent_of_notional_per_side
+  pct_per_side: 0.60        # Taker unterste Stufe, konservativ     [unverified]
+
+slippage:
+  mode: fixed_usd
+  usd_per_side: 5.0         #                                       [assumption]
+
+swap:
+  mode: none                # Spot ohne Finanzierung

@@ -1,0 +1,44 @@
+# FTMO BTCUSD (Prop-Firm, MT5)
+# Recherchestand 2026-12-09. Quellen:
+#   https://ftmo.com/en/blog/ftmo-enhances-crypto-trading-new-instruments-and-better-spreads/
+#   https://ftmo.com/au/blog/trading-updates/trading-update-17-jul-2025/
+# STATUS: official | assumption | unverified
+name: ftmo
+venue: cfd
+quote_currency: USD
+account_currency: USD
+
+contract_size: 1.0          # 1 Lot = 1 BTC                         [official]
+min_lot: 0.01               #                                       [assumption]
+lot_step: 0.01              #                                       [assumption]
+max_lot: 5.0                # max. 5 Lots pro Trade (Update 07/2025) [official]
+leverage: 30                # Swing-Konto 1:30                      [unverified]
+
+spread:
+  mode: fixed_usd
+  typical_usd: 30.0         # FTMO publiziert keine Werte; Reviews 1-59 USD
+                            # -> konservative Mitte                 [assumption]
+  min_usd: 10.0             #                                       [assumption]
+  stress_multiplier: 3.0    #                                       [assumption]
+  stress_return_atr: 2.0    #                                       [assumption]
+
+commission:
+  mode: percent_of_notional_per_side
+  pct_per_side: 0.0325      # 0.0325 % je Seite (0.065 % Round Turn) [official]
+
+slippage:
+  mode: fixed_usd
+  usd_per_side: 5.0         #                                       [assumption]
+
+swap:
+  mode: percent_per_year
+  long_pct_per_year: 10.0   # FTMO-Saetze nicht gefunden -> Platzhalter [unverified]
+  short_pct_per_year: 10.0  #                                          [unverified]
+  free_days: 0              #                                          [assumption]
+  triple_day: null
+  rollover_hour_broker: 0
+# Regelhinweis: Wochenend-Haltung auf dem Standardkonto laut Mehrzahl der
+# Quellen untersagt, auf dem Swing-Konto erlaubt. Quellenlage widerspruechlich.
+# Wenn untersagt: env.limits.force_flat_before_weekend auf true setzen.
+constraints:
+  weekend_holding_allowed: true   # ggf. auf false setzen            [unverified]

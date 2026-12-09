@@ -1,0 +1,263 @@
+"""Feature-Pipeline: preisunabhaengig, normalisiert, kausal.
+
+Harte Regeln, die hier durchgesetzt werden:
+
+1. Jedes Feature von Bar ``t`` nutzt ausschliesslich Daten bis einschliesslich
+   Close(t). Der Handel erfolgt erst auf Open(t+1) - das setzt das
+   Environment um, nicht dieses Modul.
+2. Kein Feature enthaelt ein absolutes Preisniveau. Alles ist entweder ein
+   Log-Return, ein ATR-normalisiertes Verhaeltnis oder ein beschraenkter
+   Oszillator. Damit bleibt das Modell ueber Preisregime hinweg anwendbar
+   (BTC bei 4.000 und bei 90.000 erzeugen vergleichbare Eingaben).
+3. Die Spaltenreihenfolge ist fix und wird mit dem Modell exportiert. Sie ist
+   Teil des ONNX-Vertrags: der MQL5-EA muss die Features in genau dieser
+   Reihenfolge fuellen.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import indicators as ind
+from .config import FeatureSetCfg, ResolvedFeatures
+
+#: Kanonische Reihenfolge aller moeglichen Features. Aktiv sind nur die in
+#: ``features.set`` eingeschalteten; die Reihenfolge bleibt aber immer diese.
+FEATURE_ORDER: tuple[str, ...] = (
+    "log_return",
+    "atr_range",
+    "atr_body",
+    "atr_close_dist",
+    "rsi_centered",
+    "macd_atr",
+    "macd_hist_atr",
+    "bb_width",
+    "volume_z",
+    "atr_rel",
+)
+
+#: Zuordnung Feature-Spalte -> Schalter in ``features.set``
+_FEATURE_SWITCH: dict[str, str] = {
+    "log_return": "log_return",
+    "atr_range": "atr_normalized_range",
+    "atr_body": "atr_normalized_body",
+    "atr_close_dist": "atr_normalized_close_dist",
+    "rsi_centered": "rsi",
+    "macd_atr": "macd",
+    "macd_hist_atr": "macd",
+    "bb_width": "bollinger_width",
+    "volume_z": "volume_zscore",
+    "atr_rel": "atr_relative",
+}
+
+
+def active_features(feature_set: FeatureSetCfg) -> list[str]:
+    """Aktive Feature-Spalten in kanonischer Reihenfolge."""
+    return [f for f in FEATURE_ORDER if getattr(feature_set, _FEATURE_SWITCH[f])]
+
+
+def compute_features(
+    df: pd.DataFrame,
+    res: ResolvedFeatures,
+    feature_set: FeatureSetCfg,
+) -> pd.DataFrame:
+    """Feature-Matrix berechnen.
+
+    Rueckgabe hat denselben Index wie ``df``; die ersten
+    ``res.warmup_bars`` Zeilen enthalten NaN und werden von
+    :func:`valid_mask` ausgeschlossen. Es wird NICHT gefuellt - ein
+    gefuellter Warmup wuerde dem Agenten Zahlen zeigen, die der EA live nie
+    sehen kann.
+    """
+    required = {"open", "high", "low", "close", "volume"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Spalten fehlen: {sorted(missing)}")
+
+    o = df["open"].to_numpy(dtype=np.float64)
+    h = df["high"].to_numpy(dtype=np.float64)
+    l = df["low"].to_numpy(dtype=np.float64)
+    c = df["close"].to_numpy(dtype=np.float64)
+    v = df["volume"].to_numpy(dtype=np.float64)
+
+    atr = ind.atr(h, l, c, res.atr)
+    # ATR == 0 kommt bei voellig flachen Bars vor -> NaN statt Division durch 0.
+    atr_safe = np.where(atr > 0.0, atr, np.nan)
+
+    out: dict[str, np.ndarray] = {}
+    wanted = set(active_features(feature_set))
+
+    if "log_return" in wanted:
+        prev = np.concatenate(([np.nan], c[:-1]))
+        out["log_return"] = np.log(c / prev)
+    if "atr_range" in wanted:
+        out["atr_range"] = (h - l) / atr_safe
+    if "atr_body" in wanted:
+        out["atr_body"] = (c - o) / atr_safe
+    if "atr_close_dist" in wanted:
+        out["atr_close_dist"] = (c - ind.sma(c, res.sma_dist)) / atr_safe
+    if "rsi_centered" in wanted:
+        out["rsi_centered"] = ind.rsi(c, res.rsi) / 100.0 - 0.5
+    if "macd_atr" in wanted or "macd_hist_atr" in wanted:
+        line, signal = ind.macd(c, res.macd_fast, res.macd_slow, res.macd_signal)
+        if "macd_atr" in wanted:
+            out["macd_atr"] = line / atr_safe
+        if "macd_hist_atr" in wanted:
+            out["macd_hist_atr"] = (line - signal) / atr_safe
+    if "bb_width" in wanted:
+        lower, mid, upper = ind.bollinger(c, res.bollinger, res.bollinger_std)
+        out["bb_width"] = (upper - lower) / np.where(mid > 0.0, mid, np.nan)
+    if "volume_z" in wanted:
+        out["volume_z"] = ind.rolling_zscore(v, res.volume_z)
+    if "atr_rel" in wanted:
+        out["atr_rel"] = atr / np.where(c > 0.0, c, np.nan)
+
+    cols = [f for f in FEATURE_ORDER if f in out]
+    feats = pd.DataFrame({k: out[k] for k in cols}, index=df.index)
+    feats = feats.replace([np.inf, -np.inf], np.nan)
+    # Warmup hart ausblenden: alles vor warmup_bars ist unzuverlaessig,
+    # auch wenn einzelne Indikatoren dort schon Zahlen liefern.
+    warm = min(res.warmup_bars, len(feats))
+    feats.iloc[:warm] = np.nan
+    return feats
+
+
+def valid_mask(feats: pd.DataFrame) -> np.ndarray:
+    """True, wo alle Feature-Spalten endlich sind."""
+    return np.isfinite(feats.to_numpy(dtype=np.float64)).all(axis=1)
+
+
+# ------------------------------------------------------------------- Scaler
+@dataclass
+class FeatureScaler:
+    """Normalisierung je Feature-Spalte.
+
+    ``robust``
+        Zentrum = Median, Skala = IQR / 1.349 (robuste Sigma-Schaetzung).
+        Default, weil Krypto-Returns schwere Raender haben und ein
+        Mean/Std-Scaler von einzelnen Flash-Crashes dominiert wird.
+    ``standard``
+        Zentrum = Mittelwert, Skala = Standardabweichung.
+
+    Wird AUSSCHLIESSLICH auf Trainingsdaten gefittet. ``fit`` schreibt die
+    Zeitgrenze der Fit-Daten mit in das Objekt, damit beim Transformieren
+    geprueft werden kann, dass keine spaeteren Daten in den Fit eingingen.
+    """
+
+    columns: list[str]
+    center: np.ndarray
+    scale: np.ndarray
+    kind: str = "robust"
+    clip_sigma: float | None = 5.0
+    fit_rows: int = 0
+    fit_start: str | None = None
+    fit_end: str | None = None
+
+    @classmethod
+    def fit(
+        cls,
+        feats: pd.DataFrame,
+        *,
+        kind: str = "robust",
+        clip_sigma: float | None = 5.0,
+    ) -> "FeatureScaler":
+        mask = valid_mask(feats)
+        if mask.sum() < 2:
+            raise ValueError(
+                f"Scaler-Fit braucht mindestens 2 gueltige Zeilen, hat {int(mask.sum())}. "
+                f"Trainingsfenster ist kuerzer als der Feature-Warmup."
+            )
+        sub = feats.loc[mask]
+        values = sub.to_numpy(dtype=np.float64)
+        if kind == "robust":
+            center = np.median(values, axis=0)
+            q75, q25 = np.percentile(values, [75, 25], axis=0)
+            scale = (q75 - q25) / 1.349
+        elif kind == "standard":
+            center = values.mean(axis=0)
+            scale = values.std(axis=0, ddof=0)
+        else:
+            raise ValueError(f"Scaler-Typ {kind!r} unbekannt. Erlaubt: 'robust', 'standard'.")
+        # Konstante Spalten: Skala 1, damit die Spalte zu 0 wird statt zu Inf.
+        scale = np.where(np.isfinite(scale) & (scale > 1e-12), scale, 1.0)
+        return cls(
+            columns=list(feats.columns),
+            center=center.astype(np.float64),
+            scale=scale.astype(np.float64),
+            kind=kind,
+            clip_sigma=clip_sigma,
+            fit_rows=int(mask.sum()),
+            fit_start=str(sub.index[0]),
+            fit_end=str(sub.index[-1]),
+        )
+
+    def transform(self, feats: pd.DataFrame) -> pd.DataFrame:
+        if list(feats.columns) != self.columns:
+            raise ValueError(
+                f"Spalten weichen vom Fit ab.\n  Fit:   {self.columns}\n  Daten: {list(feats.columns)}"
+            )
+        z = (feats.to_numpy(dtype=np.float64) - self.center) / self.scale
+        if self.clip_sigma is not None:
+            z = np.clip(z, -self.clip_sigma, self.clip_sigma)
+        return pd.DataFrame(z, index=feats.index, columns=self.columns)
+
+    # -- Persistenz (auch fuer MQL5) ----------------------------------------
+    def to_dict(self) -> dict:
+        return {
+            "kind": self.kind,
+            "clip_sigma": self.clip_sigma,
+            "columns": self.columns,
+            "center": [float(x) for x in self.center],
+            "scale": [float(x) for x in self.scale],
+            "fit_rows": self.fit_rows,
+            "fit_start": self.fit_start,
+            "fit_end": self.fit_end,
+        }
+
+    def save_json(self, path: str | Path) -> Path:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+        return path
+
+    @classmethod
+    def load_json(cls, path: str | Path) -> "FeatureScaler":
+        d = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls(
+            columns=list(d["columns"]),
+            center=np.asarray(d["center"], dtype=np.float64),
+            scale=np.asarray(d["scale"], dtype=np.float64),
+            kind=d.get("kind", "robust"),
+            clip_sigma=d.get("clip_sigma"),
+            fit_rows=int(d.get("fit_rows", 0)),
+            fit_start=d.get("fit_start"),
+            fit_end=d.get("fit_end"),
+        )
+
+    def to_mqh(self, path: str | Path, array_name: str = "ScalerCenter") -> Path:
+        """Scaler als MQL5-Include schreiben (Konstanten-Arrays)."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        center = ", ".join(f"{x:.10g}" for x in self.center)
+        scale = ", ".join(f"{x:.10g}" for x in self.scale)
+        names = ", ".join(f'"{c}"' for c in self.columns)
+        clip = "0.0" if self.clip_sigma is None else f"{self.clip_sigma:.10g}"
+        body = f"""//+------------------------------------------------------------------+
+//| Automatisch erzeugt von rlmt5.features.FeatureScaler.to_mqh      |
+//| Fit-Zeitraum: {self.fit_start} .. {self.fit_end}
+//| Fit-Zeilen:   {self.fit_rows}   Typ: {self.kind}
+//| NICHT MANUELL AENDERN - erneut exportieren statt editieren.      |
+//+------------------------------------------------------------------+
+#define RL_FEATURE_COUNT {len(self.columns)}
+#define RL_CLIP_SIGMA    {clip}
+
+const string RLFeatureNames[RL_FEATURE_COUNT] = {{{names}}};
+const double {array_name}[RL_FEATURE_COUNT]   = {{{center}}};
+const double ScalerScale[RL_FEATURE_COUNT]    = {{{scale}}};
+"""
+        path.write_text(body, encoding="utf-8")
+        return path
