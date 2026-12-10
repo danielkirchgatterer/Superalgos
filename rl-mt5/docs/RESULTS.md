@@ -752,33 +752,103 @@ Nach dieser Diagnose — Signal kleiner als Kosten — in dieser Reihenfolge:
 Punkt 1 bis 3 sind ohne neue Datenquelle machbar. Punkt 4 ist die eigentliche
 Arbeit.
 
-## Freigabestatus
+## Der gesperrte Out-of-Sample-Block: einmal gemessen, Ergebnis negativ
 
-Die Lage ist nicht mehr eindeutig negativ, und das ist genau der Zustand, in
-dem eine klare Regel gebraucht wird.
+Freigegeben vom Auftraggeber, gemessen am 2026-12-10, protokolliert als
+`kind="oos"`. **Der Block ist damit verbraucht.**
+
+Variante, vorher festgelegt: PPO, H1, alle zwanzig Features, Reward `pnl`,
+Profil `tickmill_relativ`, Mindesthaltedauer 6 Bars, 60.000 Schritte je Seed.
+Trainiert auf 2017-09-01 bis 2025-03-20, Seed und Zwischenstand gewählt
+ausschließlich über die Validierung 2025-04-05 bis 2025-07-04 (Seed 42,
+Validierungs-Sharpe +2,33 von drei Seeds). Block: 2025-07-19 bis 2026-12-08,
+12.169 Bars.
+
+| | Sharpe | Rendite | Max-DD | Trades | Kosten |
+|---|---|---|---|---|---|
+| **Agent (PPO)** | **−1,43** | **−86,80 %** | 88,4 % | 710 | 2.364 USD |
+| Buy-and-Hold | −1,29 | −83,31 % | 89,7 % | 1 | 3 USD |
+| Zufallspolicy, Mittel | −0,62 | −59,87 % | 74,0 % | 1.559 | 5.225 USD |
+| Dauerhaft flat | ±0,00 | ±0,00 % | 0,0 % | 0 | 0 USD |
+| **Dauerhaft short** | **+1,34** | **+60,38 %** | 20,0 % | 1 | 3 USD |
+
+Der Block ist ein schwerer Bärenmarkt: BTC fällt von 117.840 auf 47.328 USD.
+Deshalb ist „schlägt der Agent Buy-and-Hold" hier die falsche Frage — beide
+verlieren fast alles. Die konstanten Politiken beantworten die richtige: der
+Agent **kann** short, hat es aber nicht getan, und liegt am Ende unter
+stillem Halten in einem Markt, der um 60 % fiel.
+
+### Was das statistisch belegt, und was nicht
+
+Bei 12.169 Bars beträgt der Standardfehler der annualisierten Sharpe **±0,85**.
+Daran gemessen:
+
+* Agent gegen Buy-and-Hold: −0,14 Sharpe = **−0,17 Standardfehler**. Dieser
+  Block belegt **nicht**, dass der Agent schlechter ist als Buy-and-Hold.
+* Agent gegen Null: −1,43 = −1,69 Standardfehler. Auch das ist keine
+  Zweifel-ausschließende Aussage.
+* Agent gegen dauerhaft short: −2,77 = −3,3 Standardfehler. Das ist deutlich,
+  aber `dauerhaft short` wurde **nach** dem Blick auf den Block als bester
+  Vergleich erkannt — eine beschreibende Größe, kein Test.
+
+Was der Block also leistet: er bietet **keine Stütze für einen Vorteil**. Der
+im Walk-Forward gemessene Vorsprung (Median +0,44, 8 von 12 Folds, p = 0,19)
+hat sich nicht wiederholt. Was er nicht leistet: ein Beweis, dass das
+Verfahren schlechter ist als Halten. Eine einzelne Messung über 1,4 Jahre kann
+das nicht, und das stand vor der Messung fest, nicht danach.
+
+Die praktische Aussage braucht keine Signifikanz: **−86,8 % Eigenkapital.**
+
+### Zwei Dinge zur Buchführung
+
+Der erste Durchlauf stürzte **nach** der Ergebnisausgabe ab, beim Formatieren
+der Zufallspolicy-Zeile (`RandomPolicyResult` hat kein `.sharpe`). Protokoll
+und Bericht blieben dadurch leer, der Block war formal unverbraucht. Nach dem
+Fix wurde derselbe Lauf mit denselben Seeds wiederholt; Agent-Sharpe und
+Rendite waren auf die zweite Dezimale identisch (−1,43 / −86,80 %), was die
+Determinismus-Annahme stützt. Beide Durchläufe sind hier genannt, weil „einmal
+gemessen" sonst eine Behauptung ohne Grundlage wäre.
+
+Der Drawdown von 88,4 % ist **nicht**, was der EA erzielt hätte.
+`train.evaluate_model` läuft bewusst ohne Drawdown-Stopp, damit Agent und
+Benchmarks denselben Zeitraum abdecken; der EA wäre bei `InpMaxDrawdownPct`
+ausgestiegen. Das Skript warnt jetzt, wenn der gemessene Drawdown über dem
+konfigurierten Stopp liegt.
+
+## Freigabestatus
 
 | Bedingung | Stand |
 |---|---|
-| 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | **formal erfüllt** für PPO mit zwanzig Features: 8 von 12. Aber p = 0,19 — nicht unterscheidbar von Münzwurf |
-| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,037 bei 52 Varianten, Latte +1,971, bester Median +1,452 |
+| 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | im Walk-Forward formal erfüllt (8 von 12), **auf dem gesperrten Block nicht** |
+| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,037 bei 52 Varianten |
 | 0.5 Vorteil hält bei doppeltem Spread | nicht erfüllt: Nulldurchgang bei Kostenfaktor 2,94 |
+| 0.10 Gesperrter Block einmal gemessen | **erledigt**, Ergebnis negativ |
 | 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |
-| 0.13 Freigegebenes Modell ist das gemessene | offen, aber entschärft: PPO ist auf identischen Folds nicht nachweisbar schlechter als der Klassifikator |
+| 0.13 Freigegebenes Modell ist das gemessene | hinfällig: es gibt kein freizugebendes Modell |
 
-**Die Demo-Stufe bleibt gesperrt.** Nicht, weil das Ergebnis negativ wäre,
-sondern weil 0.4 die Bedingung ist, die genau diesen Fall abdeckt: ein
-Ergebnis, das gut aussieht und nach 52 Versuchen gefunden wurde. Die Latte
-ist nicht deshalb hoch, weil die Strategie schlecht ist, sondern weil lange
-gesucht wurde — und das lässt sich nicht nachträglich wegrechnen.
+**Die Demo-Stufe ist nicht freigegeben, und es gibt jetzt keinen offenen Weg
+mehr dorthin, der ohne neue Arbeit auskommt.** Der gesperrte Block war die
+einzige Prüfung ohne Mehrfachtest-Korrektur. Er ist verbraucht, und er hat
+den Vorteil nicht bestätigt.
 
-Der gesperrte OOS-Block ist unangetastet (0 Verwendungen,
-`scripts/14_final_oos.py --dry-run`). Er ist die einzige Prüfung, die keine
-Mehrfachtest-Korrektur braucht, und er ist genau einmal verwendbar. Nach 52
-Varianten ist er auch die einzige, die 0.4 noch beantworten kann: entweder
-der Vorteil zeigt sich dort, oder er war die Lotterie.
+Der EA soll auf kein Konto, auch nicht auf ein Demokonto. Nicht wegen eines
+technischen Mangels — die Parität ist nachgewiesen, die Pipeline ist geprüft —
+sondern weil kein belegter Vorteil existiert.
 
-Die Entscheidung darüber liegt beim Auftraggeber, nicht in diesem Dokument.
-Was dafür spricht, ihn jetzt zu verwenden: weitere Varianten heben die Latte
-weiter, der Block beantwortet die offene Frage sofort. Was dagegen spricht:
-mit einem Ergebnis, das 0,19 Signifikanz hat, ist die Wahrscheinlichkeit
-hoch, die einmalige Prüfung ohne Ergebnis zu verbrauchen.
+### Was jetzt noch möglich wäre, und was es kostet
+
+Alles Weitere braucht neue Daten oder einen neuen Ansatz, nicht weitere
+Varianten auf denselben Daten. Jeder weitere Lauf hebt nur die Latte:
+
+1. **Neue Historie abwarten.** Die Sperre lässt sich nicht zurücknehmen, aber
+   Daten nach dem 2026-12-08 sind ein neuer, unverbrauchter Block. Bei H1
+   braucht ein Fenster mit Standardfehler ±0,85 etwa 1,4 Jahre.
+2. **Merkmale außerhalb von Preis und Volumen.** Der Permutationstest zeigt
+   Information (AUC 0,561 gegen 0,504), die Kostenhürde liegt bei 51,8 %
+   Trefferquote auf Horizont 6. Was fehlt, ist nicht Modellkapazität.
+3. **Ein Markt mit niedrigeren relativen Kosten.** 0,0388 % je Round-Trip ist
+   die Hürde; auf Spot-Börsen ohne Swap liegt sie tiefer.
+
+Was sich nach dieser Messung **nicht** lohnt: weitere Reward-Varianten,
+weitere Timeframes, weitere Hyperparameter. Das ist gerechnet, mehrfach, und
+die Bilanz steht oben.

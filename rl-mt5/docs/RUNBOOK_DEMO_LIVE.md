@@ -21,7 +21,7 @@ Alle Punkte muessen erfuellt sein. Ein nicht erfuellter Punkt ist kein
 | 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt, auch mit allen zwanzig Features: 500 Beobachtungen, 0 ausser Toleranz, max. 2,35e-07 |
 | 0.8 | Paritaet Ebene 3 (MetaEditor, Strategy Tester) gruen | `mql5/RLParityTest.mq5` | **offen** |
 | 0.9 | Walk-Forward auf Broker-Bars wiederholt, nicht nur auf Binance-Daten | `scripts/01_fetch_data.py --source mt5` | **offen** |
-| 0.10 | Gesperrter OOS-Block genau einmal gemessen, danach wieder gesperrt | `walkforward.final_oos.locked` | offen |
+| 0.10 | Gesperrter OOS-Block genau einmal gemessen, danach wieder gesperrt | `artifacts/reports/final_oos.json` | **erledigt** (2026-12-10), Ergebnis negativ: Agent -1,43 Sharpe / -86,8 % gegen Buy-and-Hold -1,29 / -83,3 %, dauerhaft short +1,34 / +60,4 % |
 | 0.11 | Zeitversatz des Brokers fuer die vier Zeitfeatures bestimmt und im EA gesetzt | `InpServerUtcOffsetHours`, Protokollzeile "Zeitfeatures: Versatz" | **offen**, siehe unten |
 | 0.12 | Modell und Export stammen aus demselben Merkmalssatz | `manifest.n_features` gegen `--features` des Trainings | erfuellt (20 Features, Export bricht sonst ab) |
 | 0.13 | Das Modell, das freigegeben wird, ist dasselbe, mit dem der Vorteil gemessen wurde | Fingerprint im Manifest gegen den Bericht, der 0.2 belegt | **nicht erfuellt**, siehe unten |
@@ -60,8 +60,9 @@ Vorteil nicht, und das Modell, das ihn traegt, ist nicht exportierbar
 den Klassifikator selbst nach ONNX bringen, oder PPO so weit treiben, dass
 er die Messlatte erreicht.
 
-Stand heute sind 0.2, 0.4, 0.5, 0.11 und 0.13 nicht erfuellt, und 0.8 bis
-0.10 sind offen. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24
+Stand heute sind 0.2, 0.4, 0.5 und 0.11 nicht erfuellt, 0.8 und 0.9 sind
+offen, 0.10 ist erledigt und negativ, und 0.13 ist hinfaellig, weil es kein
+freizugebendes Modell gibt. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24
 Folds und drei Reward-Varianten mit dem festen Kostenmodell schlaegt PPO
 Buy-and-Hold in 3 bis 5 von 24 Faellen, ueber fuenf Timeframes in 0 von 15
 Kombinationen; mit dem relativen Kostenmodell und Mindesthaltedauer in 5 von
