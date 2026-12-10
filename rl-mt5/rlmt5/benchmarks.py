@@ -192,6 +192,49 @@ def constant_policy(dataset: EnvDataset, cfg: Config, action: int, *,
     )
 
 
+def signal_policy(dataset: EnvDataset, cfg: Config, actions: np.ndarray, *,
+                  with_costs: bool = True) -> Metrics:
+    """Eine je Bar vorgegebene Aktionsfolge, mit denselben Kosten wie der Agent.
+
+    ``actions`` ist ein Array der Laenge ``dataset.n_bars`` mit 0 short,
+    1 flat, 2 long. Die Aktion fuer Bar ``i`` wird aus Informationen bis zum
+    Schluss von Bar ``i`` gebildet; ausgefuehrt wird wie immer zum Open von
+    Bar ``i+1``. Das Environment uebernimmt das, hier wird nur gelesen.
+
+    Gedacht fuer regelbasierte Politiken, die nichts lernen: dort gibt es
+    nichts zu ueberfitten, und das Ergebnis ist deterministisch.
+
+    Risikogrenzen sind wie bei allen Benchmarks abgeschaltet, sonst deckt der
+    Vergleichslauf einen kuerzeren Zeitraum ab als Buy-and-Hold.
+    """
+    actions = np.asarray(actions)
+    if actions.shape != (dataset.n_bars,):
+        raise ValueError(f"actions muss die Form ({dataset.n_bars},) haben, "
+                         f"nicht {actions.shape}")
+    if not np.isin(actions, (0, 1, 2)).all():
+        raise ValueError("actions darf nur 0, 1 oder 2 enthalten")
+    res = cfg.resolved
+    bench_cfg = cfg.with_overrides(BENCHMARK_OVERRIDES)
+    env = TradingEnv(dataset, bench_cfg, mode="eval")
+    if not with_costs:
+        env.costs = CostModel(zero_cost_profile(bench_cfg.cost_profile))
+
+    records: list[EpisodeRecord] = []
+    for _ in range(env.n_segments):
+        env.reset()
+        while True:
+            a = int(actions[env.i])
+            _, _, term, trunc, info = env.step(a)
+            if term or trunc:
+                records.append(info.get("episode_record", env.record))
+                break
+    merged = merge_records(records, cfg.env.initial_equity)
+    return metrics_from_record(
+        merged, bars_per_year=res.bars_per_year,
+        minutes_per_bar=res.timeframe.minutes, rf_rate=cfg.evaluation.metrics_rf_rate,
+    )
+
+
 def buy_and_hold(dataset: EnvDataset, cfg: Config, *, with_costs: bool = True) -> Metrics:
     """Long vom ersten handelbaren Bar bis zum Ende, ueber alle Segmente.
 

@@ -223,3 +223,47 @@ def test_constant_short_ist_das_gegenstueck_zu_long(dataset, cfg):
 def test_constant_policy_lehnt_unbekannte_aktion_ab(dataset, cfg):
     with pytest.raises(ValueError, match="action"):
         constant_policy(dataset, cfg, 3)
+
+
+def test_signal_policy_konstant_long_ist_buy_and_hold(dataset, cfg):
+    """Eine konstante Folge muss dasselbe liefern wie constant_policy."""
+    from rlmt5.benchmarks import signal_policy
+    import numpy as np
+    a = np.full(dataset.n_bars, 2, dtype=np.int64)
+    m = signal_policy(dataset, cfg, a)
+    bh = buy_and_hold(dataset, cfg, with_costs=True)
+    assert m.net_return == pytest.approx(bh.net_return, rel=1e-9)
+    assert m.n_trades == bh.n_trades
+
+
+def test_signal_policy_konstant_flat_handelt_nicht(dataset, cfg):
+    from rlmt5.benchmarks import signal_policy
+    import numpy as np
+    m = signal_policy(dataset, cfg, np.ones(dataset.n_bars, dtype=np.int64))
+    assert m.n_trades == 0
+    assert m.net_return == pytest.approx(0.0, abs=1e-12)
+    assert m.total_costs == pytest.approx(0.0, abs=1e-12)
+
+
+def test_signal_policy_folgt_der_vorgabe(dataset, cfg):
+    """Long/Flat-Wechsel muss sich in der Zahl der Trades zeigen."""
+    from rlmt5.benchmarks import signal_policy
+    import numpy as np
+    a = np.ones(dataset.n_bars, dtype=np.int64)
+    a[::200] = 2                      # vereinzelte Long-Bars
+    wechsel = int((np.diff(a) != 0).sum())
+    m = signal_policy(dataset, cfg, a)
+    assert m.n_trades > 0, "keine Trades trotz Wechseln"
+    assert m.n_trades <= wechsel + 1, (
+        f"{m.n_trades} Trades bei hoechstens {wechsel + 1} Wechseln")
+
+
+def test_signal_policy_ohne_kosten_ist_besser(dataset, cfg):
+    from rlmt5.benchmarks import signal_policy
+    import numpy as np
+    rng = np.random.default_rng(5)
+    a = rng.choice([1, 2], size=dataset.n_bars).astype(np.int64)
+    mit = signal_policy(dataset, cfg, a, with_costs=True)
+    ohne = signal_policy(dataset, cfg, a, with_costs=False)
+    assert ohne.net_return > mit.net_return
+    assert mit.total_costs > 0.0

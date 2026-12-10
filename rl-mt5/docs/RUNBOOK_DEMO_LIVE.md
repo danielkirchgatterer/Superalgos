@@ -60,6 +60,13 @@ Vorteil nicht, und das Modell, das ihn traegt, ist nicht exportierbar
 den Klassifikator selbst nach ONNX bringen, oder PPO so weit treiben, dass
 er die Messlatte erreicht.
 
+Der Long/Flat-Regimefilter (scripts/16_regime_filter.py, docs/RESULTS.md) ist
+von diesen Bedingungen getrennt zu bewerten: er hat keine freien Parameter,
+handelt 10- bis 100-mal seltener und senkt den Maximalverlust in 19 von 21
+Fenster/TF-Kombinationen. Auch er ist nicht freigegeben -- gemessen ist der
+Entwicklungsbereich, nicht out of sample -- aber was ihm fehlt, ist eine
+unverbrauchte Historie ab dem 2026-12-09, kein besseres Modell.
+
 Stand heute sind 0.2, 0.4, 0.5 und 0.11 nicht erfuellt, 0.8 und 0.9 sind
 offen, 0.10 ist erledigt und negativ, und 0.13 ist hinfaellig, weil es kein
 freizugebendes Modell gibt. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24

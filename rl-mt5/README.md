@@ -97,6 +97,17 @@ python scripts/13_overfitting_report.py --kind supervised
 #     verbrauchen. Erst mit --unlock wird gemessen.
 python scripts/14_final_oos.py --dry-run
 
+# 15) PPO gegen Klassifikator auf identischen Testfenstern. Ordnet die Folds
+#     ueber Zeitstempel zu, nicht ueber Foldnummern -- verschiedener Purge
+#     bedeutet verschiedene Fenster.
+python scripts/15_ppo_vs_supervised.py
+
+# 16) Long/Flat-Regimefilter: die Antwort auf ein kostendominiertes Problem.
+#     Regel ohne freie Parameter (Faber 2007, 200-Tage-SMA), also nichts zu
+#     ueberfitten. Hebt den Sharpe nicht, senkt den Maximalverlust in 19 von
+#     21 Fenster/TF-Kombinationen. Siehe docs/RESULTS.md.
+python scripts/16_regime_filter.py --timeframe D1 H4 H1 --profile tickmill_relativ
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 

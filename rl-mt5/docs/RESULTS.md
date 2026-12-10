@@ -825,25 +825,125 @@ Benchmarks denselben Zeitraum abdecken; der EA wäre bei `InpMaxDrawdownPct`
 ausgestiegen. Das Skript warnt jetzt, wenn der gemessene Drawdown über dem
 konfigurierten Stopp liegt.
 
+## Der Long/Flat-Regimefilter: der Drawdown, nicht die Rendite
+
+`scripts/16_regime_filter.py`. Das ist die Antwort auf ein kostendominiertes
+Problem, und sie dreht die Frage um.
+
+Die Diagnose lautete: zehn bis zwanzig Preis- und Volumenmerkmale tragen auf
+H1 kaum Richtungsinformation, die Kostenhürde liegt bei 51,8 % Trefferquote,
+und der Agent war mit 710 Trades je Fenster kostendominiert. Daraus folgt
+nicht "mehr Modell", sondern **weniger Trades und weniger Zeit im Markt**:
+
+* Ein Regime zu erkennen ist leichter als eine Richtung vorherzusagen. Trend
+  und Volatilität sind weit stärker autokorreliert als Returns.
+* 7 bis 67 Trades über acht Jahre statt 710 je Testfenster. Die
+  Transaktionskosten fallen von 2.364 USD auf 6 bis 81 USD.
+* Rund 50 bis 60 % Zeit im Markt statt 100 %. Auf einem Krypto-CFD mit 10 %
+  Swap pro Jahr ist das der größte einzelne Kostenposten eines
+  Buy-and-Hold-Halters, nicht ein Nebeneffekt.
+* Short bleibt aus. Gegen die historische Drift von BTC zu setzen ist die
+  Wette, die der Agent auf dem gesperrten Block verloren hat.
+
+### Die Regel ist nicht auf diesen Daten gefittet
+
+Gemessen wird die Regel aus Faber (2007), *A Quantitative Approach to
+Tactical Asset Allocation*: long, wenn der Schlusskurs über dem
+200-Tage-Durchschnitt liegt, sonst flat. Die 200 Tage sind von außen
+vorgegeben. Das ist der Punkt -- eine Regel ohne freie Parameter erhöht die
+Overfitting-Latte um **eine** Variante, weil es nichts zu suchen gab.
+
+Die Spanne 50 bis 400 Tage wird mitgemessen, aber **nicht zur Auswahl
+benutzt**. Sie beantwortet die Frage, die von Anfang an gestellt war: hält
+das Ergebnis über eine breite Parameterspanne, oder steht es auf einem Grat?
+
+### Ergebnis, Entwicklungsbereich, Profil `tickmill_relativ`
+
+Standardfehler einer Sharpe-Schätzung ±0,36.
+
+| TF | Sharpe Median der Spanne | B&H | MaxDD Median | B&H | Rd/DD Median | B&H |
+|---|---|---|---|---|---|---|
+| D1 | +0,62 | +0,44 | **22,8 %** | 36,3 % | **+3,28** | +1,47 |
+| H4 | +0,53 | +0,49 | **27,9 %** | 40,2 % | **+2,27** | +1,77 |
+| H1 | +0,55 | +0,56 | **24,0 %** | 37,6 % | **+2,77** | +2,26 |
+
+Das vorregistrierte 200-Tage-Fenster liegt beim Sharpe gleichauf mit
+Buy-and-Hold: −0,03 / −0,07 / −0,08, also −0,1 bis −0,2 Standardfehler. **Der
+Filter hebt den Sharpe nicht.**
+
+Was er hebt, ist der Maximalverlust, und zwar über die ganze Spanne:
+
+* **D1: 7 von 7 Fenstern unter Buy-and-Hold.** 16,6 bis 32,3 % gegen 36,3 %.
+* H4: 6 von 7. H1: 6 von 7.
+* Über alle drei TFs: **19 von 21 Fenster/TF-Kombinationen.**
+
+Das ist keine Auswahl, sondern eine Aussage über die gesamte Spanne. Der
+Median liegt rund ein Drittel unter Buy-and-Hold.
+
+### Warum ein geringerer Drawdown Rendite ist
+
+Spread, Kommission und Swap sind proportional zur Lotgröße. Rendite und
+Maximalverlust skalieren also gemeinsam, und `Rendite / MaxDD` ist
+skalenfrei. Wer den Filter auf dasselbe Verlustbudget hochskaliert, das
+Buy-and-Hold ohnehin verbraucht, bekommt genau diesen Faktor an Rendite:
+auf D1 das 2,2-fache (+3,28 gegen +1,47), auf H1 das 1,2-fache.
+
+Für ein gehebeltes CFD-Konto ist das kein Feinschliff. Der Maximalverlust ist
+die Größe, die den Kontostopp auslöst und die Margin-Nachforderung
+bestimmt -- Bedingung 0.5 im Runbook hängt daran.
+
+### Was dieser Befund nicht ist
+
+* **Kein Ersatz für eine Out-of-Sample-Prüfung.** Gemessen ist der
+  Entwicklungsbereich. Der gesperrte Block ist verbraucht und wurde auch
+  nicht für einen Blick geöffnet; ein zweiter Zugriff auf bekannte Daten
+  bleibt ein zweiter Zugriff, selbst bei einer Regel ohne freie Parameter.
+* **Kein Ergebnis von PPO oder vom Klassifikator.** Hier lernt nichts. Genau
+  das ist seine Stärke -- es gibt nichts zu überfitten -- und seine Grenze:
+  er sagt nichts darüber, ob ein gelerntes Modell dasselbe könnte.
+* **Kein Sharpe-Vorteil.** Wer den Filter wegen eines höheren Sharpe
+  einsetzen will, hat die falsche Zahl angesehen.
+* Die 50-Tage-Variante ist in allen drei TFs die beste (+0,82 / +0,84 /
+  +0,84). Dieser Wert ist **nachträglich aus der Spanne herausgesehen** und
+  darf nicht als Ergebnis gelten. Wer ihn nimmt, zählt sieben Varianten statt
+  einer.
+
+### Was als nächstes trägt
+
+Der Filter ist die handelbare Hälfte. Die andere Hälfte wäre, ihn als
+Positionsgrößen-Overlay über ein gelerntes Modell zu legen statt als
+Ersatz: das Modell entscheidet die Richtung, der Filter das Risikobudget.
+Dafür braucht es eine neue, unverbrauchte Historie -- ab dem 2026-12-09, bei
+H1 rund 1,4 Jahre für ein Fenster mit ±0,85.
+
 ## Freigabestatus
 
 | Bedingung | Stand |
 |---|---|
 | 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | im Walk-Forward formal erfüllt (8 von 12), **auf dem gesperrten Block nicht** |
 | 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,037 bei 52 Varianten |
-| 0.5 Vorteil hält bei doppeltem Spread | nicht erfüllt: Nulldurchgang bei Kostenfaktor 2,94 |
+| 0.5 Vorteil hält bei doppeltem Spread | für PPO nicht erfüllt (Nulldurchgang bei Kostenfaktor 2,94); der Regimefilter handelt 10- bis 100-mal seltener und ist davon kaum betroffen |
 | 0.10 Gesperrter Block einmal gemessen | **erledigt**, Ergebnis negativ |
 | 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |
 | 0.13 Freigegebenes Modell ist das gemessene | hinfällig: es gibt kein freizugebendes Modell |
 
-**Die Demo-Stufe ist nicht freigegeben, und es gibt jetzt keinen offenen Weg
-mehr dorthin, der ohne neue Arbeit auskommt.** Der gesperrte Block war die
+**Für den PPO-Agenten ist die Demo-Stufe nicht freigegeben.** Der gesperrte Block war die
 einzige Prüfung ohne Mehrfachtest-Korrektur. Er ist verbraucht, und er hat
 den Vorteil nicht bestätigt.
 
-Der EA soll auf kein Konto, auch nicht auf ein Demokonto. Nicht wegen eines
-technischen Mangels — die Parität ist nachgewiesen, die Pipeline ist geprüft —
-sondern weil kein belegter Vorteil existiert.
+Der EA mit dem gelernten Modell soll auf kein Konto, auch nicht auf ein
+Demokonto. Nicht wegen eines technischen Mangels — die Parität ist
+nachgewiesen, die Pipeline ist geprüft — sondern weil kein belegter Vorteil
+existiert.
+
+**Der Long/Flat-Regimefilter ist davon getrennt zu bewerten.** Er hebt den
+Sharpe nicht, senkt den Maximalverlust aber in 19 von 21 Fenster/TF-
+Kombinationen, mit einer Regel ohne freie Parameter und einer Variante in der
+Zählung. Gemessen ist der Entwicklungsbereich, nicht out of sample, also ist
+auch er nicht freigegeben — aber er ist der einzige Befund im Projekt, der auf
+einer breiten Parameterspanne gleichgerichtet ist und nicht von einer Auswahl
+lebt. Für eine Freigabe fehlt ihm eine unverbrauchte Historie, nicht ein
+besseres Modell.
 
 ### Was jetzt noch möglich wäre, und was es kostet
 
@@ -862,3 +962,7 @@ Varianten auf denselben Daten. Jeder weitere Lauf hebt nur die Latte:
 Was sich nach dieser Messung **nicht** lohnt: weitere Reward-Varianten,
 weitere Timeframes, weitere Hyperparameter. Das ist gerechnet, mehrfach, und
 die Bilanz steht oben.
+
+Was sich **doch** lohnt, steht einen Abschnitt höher: der Regimefilter als
+Risikobudget-Overlay über ein gelerntes Modell, geprüft auf Historie ab dem
+2026-12-09.
