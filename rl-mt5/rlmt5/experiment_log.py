@@ -15,6 +15,7 @@ Lotterie? Liegt sie unter etwa 0,95, ist das Ergebnis mit der Nullhypothese
 from __future__ import annotations
 
 import json
+import re
 import math
 import os
 import time
@@ -27,6 +28,12 @@ _NORM = NormalDist()
 
 DEFAULT_LOG = Path("artifacts") / "experiments.jsonl"
 
+
+# Trennt die Foldnummer von der Notiz ab. "Fold 3 Test ..." hat kein
+# Leerzeichen vor "Fold", ein Suchmuster " Fold " greift dort nicht --
+# und dann zaehlt jeder Fold als eigene Variante. Genau das hat die
+# Overfitting-Latte einmal von 23 auf 166 Varianten aufgeblasen.
+_OHNE_FOLD = re.compile(r"\bFold\s+\d+")
 
 @dataclass
 class ExperimentEntry:
@@ -66,7 +73,7 @@ class ExperimentEntry:
         """
         if self.variant:
             return self.variant
-        kopf = self.note.split(" Fold ")[0].strip()
+        kopf = _OHNE_FOLD.split(self.note, maxsplit=1)[0].strip()
         return f"{self.fingerprint}|{kopf}" if kopf else self.fingerprint
 
     @classmethod

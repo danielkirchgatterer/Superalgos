@@ -29,6 +29,7 @@ Ergebnis.
 """
 from __future__ import annotations
 
+import re
 import argparse
 import math
 import os
@@ -50,6 +51,29 @@ from rlmt5.experiment_log import (
 )
 
 
+_FOLD = re.compile(r"\bFold\s+\d+.*$")
+
+
+def _bezeichnung(es) -> str:
+    """Lesbarer Name einer Variante.
+
+    Die Notiz eines Walk-Forward-Eintrags ist "Fold 3 Test ..." -- als
+    Variantenname unbrauchbar, weil er den Fold nennt und nicht die
+    Hypothese. Bleibt nach dem Abschneiden nichts uebrig, wird der Name aus
+    den Feldern gebaut, die die Variante ausmachen.
+    """
+    rest = _FOLD.sub("", es[0].note).strip(" -")
+    if rest:
+        return rest
+    e = es[0]
+    # Der Fingerprint muss mit: Merkmalssatz und Mindesthaltedauer stehen
+    # nicht in der Notiz, gehen aber in ihn ein. Ohne ihn tragen zwei
+    # verschiedene PPO-Varianten denselben Namen.
+    teile = [str(e.timeframe), f"reward={e.reward_kind}",
+             f"profil={e.cost_profile}", f"fp={e.fingerprint[:8]}"]
+    return "PPO " + " ".join(t for t in teile if t and t != "None")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -61,6 +85,12 @@ def main() -> int:
                          "wurden. Ehrlich mitzaehlen, auch wenn es die Latte "
                          "hebt -- sie wurden geprueft.")
     ap.add_argument("--top", type=int, default=12)
+    ap.add_argument("--min-folds", type=int, default=2,
+                    help="Varianten mit weniger Messungen werden nicht in die "
+                         "Rangliste und nicht in die Latte genommen. Ein "
+                         "Trainingslauf protokolliert einen einzelnen "
+                         "Validierungswert; der ist kein Walk-Forward-Median "
+                         "und darf nicht mit einem verglichen werden.")
     args = ap.parse_args()
 
     base = Config.load(args.config)
@@ -80,7 +110,7 @@ def main() -> int:
         nobs = [e.n_observations for e in es if e.n_observations]
         zeilen.append({
             "key": key,
-            "note": es[0].note,
+            "note": _bezeichnung(es),
             "kind": es[0].kind,
             "n_folds": len(s),
             "median": float(np.median(s)),
@@ -89,6 +119,11 @@ def main() -> int:
             "n_obs": int(np.median(nobs)) if nobs else 0,
         })
     zeilen.sort(key=lambda z: -z["median"])
+    einzeln = [z for z in zeilen if z["n_folds"] < args.min_folds]
+    zeilen = [z for z in zeilen if z["n_folds"] >= args.min_folds]
+    if not zeilen:
+        print(f"Keine Variante mit mindestens {args.min_folds} Messungen.")
+        return 1
 
     n_prot = len(zeilen)
     n_gesamt = n_prot + args.extra_variants
@@ -98,6 +133,9 @@ def main() -> int:
     print("=" * 100)
     print(f"Protokollierte Laeufe          {len(eintraege)}")
     print(f"Protokollierte Varianten       {n_prot}")
+    if einzeln:
+        print(f"Ausgelassen (unter {args.min_folds} Messungen)  {len(einzeln)}"
+              f"  -- einzelne Validierungswerte, keine Fold-Mediane")
     if args.extra_variants:
         print(f"Nicht protokolliert, gezaehlt  {args.extra_variants}")
     print(f"Varianten insgesamt            {n_gesamt}")

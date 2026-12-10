@@ -124,3 +124,34 @@ def test_log_handles_corrupt_lines(log, cfg):
         fh.write("das ist kein JSON\n")
         fh.write('{"unerwartetes_feld": 1}\n')
     assert len(log.entries()) == 1
+
+
+def test_foldnummer_am_notizanfang_bildet_keine_eigene_variante(log, cfg):
+    """Walk-Forward-Notizen beginnen mit "Fold N" -- ohne Leerzeichen davor.
+
+    Ein Suchmuster " Fold " greift dort nicht, und dann zaehlt jeder Fold als
+    eigene Variante. Das hat die Overfitting-Latte einmal von 23 auf 166
+    Varianten aufgeblasen und damit einen Befund als "mit der Zahl der
+    Versuche erklaerbar" ausgewiesen, der nie so oft geprueft wurde.
+    """
+    for i in range(5):
+        e = _entry(cfg, sharpe=0.1 * i, seed=42, kind="walkforward")
+        e.note = f"Fold {i} Test 2019-06-07..2019-09-05"
+        log.append(e)
+    e = log.entries()
+    assert len({x.variant_key for x in e}) == 1, (
+        f"{len({x.variant_key for x in e})} Varianten aus fuenf Folds derselben "
+        "Konfiguration"
+    )
+
+
+def test_notiz_mit_vorangestelltem_text_bleibt_unterscheidbar(log, cfg):
+    """Was vor der Foldnummer steht, benennt die Hypothese und muss bleiben."""
+    for note in ("H1/boosting/beide h=6 thr=0.00 Fold 0",
+                 "H1/boosting/beide h=6 thr=0.10 Fold 0",
+                 "H1/boosting/beide h=6 thr=0.00 Fold 1"):
+        e = _entry(cfg, sharpe=1.0, seed=42, kind="supervised")
+        e.note = note
+        log.append(e)
+    schluessel = {x.variant_key for x in log.entries()}
+    assert len(schluessel) == 2, schluessel
