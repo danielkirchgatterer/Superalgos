@@ -155,6 +155,43 @@ def zero_cost_profile(reference: "CostProfile") -> "CostProfile":
     return type(reference).model_validate(data)
 
 
+def constant_policy(dataset: EnvDataset, cfg: Config, action: int, *,
+                    with_costs: bool = True) -> Metrics:
+    """Dieselbe Aktion auf jedem Bar: 0 short, 1 flat, 2 long.
+
+    ``buy_and_hold`` ist der Sonderfall ``action=2``. Gebraucht werden die
+    anderen zwei, weil "schlaegt der Agent Buy-and-Hold" in einem fallenden
+    Markt die falsche Frage ist: dort verliert Buy-and-Hold, und ein Agent,
+    der etwas weniger verliert, sieht gut aus, obwohl Flat besser war und
+    Short das Richtige gewesen waere. Genau dieser Fall trat auf dem
+    gesperrten Block ein (docs/RESULTS.md).
+
+    Risikogrenzen sind wie bei allen Benchmarks abgeschaltet, sonst deckt der
+    Vergleichslauf einen kuerzeren Zeitraum ab als der Agent.
+    """
+    if action not in (0, 1, 2):
+        raise ValueError(f"action muss 0, 1 oder 2 sein, nicht {action!r}")
+    res = cfg.resolved
+    bench_cfg = cfg.with_overrides(BENCHMARK_OVERRIDES)
+    env = TradingEnv(dataset, bench_cfg, mode="eval")
+    if not with_costs:
+        env.costs = CostModel(zero_cost_profile(bench_cfg.cost_profile))
+
+    records: list[EpisodeRecord] = []
+    for _ in range(env.n_segments):
+        env.reset()
+        while True:
+            _, _, term, trunc, info = env.step(int(action))
+            if term or trunc:
+                records.append(info.get("episode_record", env.record))
+                break
+    merged = merge_records(records, cfg.env.initial_equity)
+    return metrics_from_record(
+        merged, bars_per_year=res.bars_per_year,
+        minutes_per_bar=res.timeframe.minutes, rf_rate=cfg.evaluation.metrics_rf_rate,
+    )
+
+
 def buy_and_hold(dataset: EnvDataset, cfg: Config, *, with_costs: bool = True) -> Metrics:
     """Long vom ersten handelbaren Bar bis zum Ende, ueber alle Segmente.
 

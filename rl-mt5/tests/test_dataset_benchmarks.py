@@ -5,6 +5,7 @@ import pytest
 from rlmt5.benchmarks import (
     BENCHMARK_OVERRIDES,
     buy_and_hold,
+    constant_policy,
     merge_records,
     price_return,
     random_policy,
@@ -183,3 +184,42 @@ def test_merge_records_builds_continuous_equity():
     assert merged.equity == pytest.approx([1_000.0, 1_010.0, 1_005.0, 1_025.0])
     assert merged.costs == pytest.approx(1.5)
     assert len(merged.positions) == 3
+
+
+# ---------------------------------------------------------------------------
+# Dauerhaft short / flat / long
+# ---------------------------------------------------------------------------
+
+def test_constant_long_entspricht_buy_and_hold(dataset, cfg):
+    """action=2 muss dasselbe liefern wie buy_and_hold -- sonst messen die
+    beiden Benchmarks verschiedene Dinge und sind nicht vergleichbar."""
+    a = constant_policy(dataset, cfg, 2, with_costs=True)
+    b = buy_and_hold(dataset, cfg, with_costs=True)
+    assert a.net_return == pytest.approx(b.net_return, rel=1e-12)
+    assert a.n_trades == b.n_trades
+
+
+def test_constant_flat_handelt_nicht_und_verliert_nichts(dataset, cfg):
+    m = constant_policy(dataset, cfg, 1, with_costs=True)
+    assert m.n_trades == 0
+    assert m.total_costs == pytest.approx(0.0)
+    assert m.net_return == pytest.approx(0.0)
+    assert m.max_drawdown == pytest.approx(0.0)
+
+
+def test_constant_short_ist_das_gegenstueck_zu_long(dataset, cfg):
+    """Ohne Kosten muessen sich die Preisanteile gegenlaeufig verhalten.
+
+    Nicht exakt spiegelbildlich: die Rendite bezieht sich auf das Eigenkapital,
+    und die Pfade unterscheiden sich. Das Vorzeichen muss aber kippen.
+    """
+    lang = constant_policy(dataset, cfg, 2, with_costs=False)
+    kurz = constant_policy(dataset, cfg, 0, with_costs=False)
+    assert np.sign(lang.net_return) == -np.sign(kurz.net_return), (
+        f"long {lang.net_return:+.4f}, short {kurz.net_return:+.4f}"
+    )
+
+
+def test_constant_policy_lehnt_unbekannte_aktion_ab(dataset, cfg):
+    with pytest.raises(ValueError, match="action"):
+        constant_policy(dataset, cfg, 3)

@@ -44,7 +44,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np
 
-from rlmt5.benchmarks import buy_and_hold, random_policy
+from rlmt5.benchmarks import buy_and_hold, constant_policy, random_policy
 from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import build_dataset, segments_from_report
@@ -248,6 +248,11 @@ def main() -> int:
         test = voll.slice(oos.start, oos.end)
         m = evaluate_classifier(res, test, cfg, threshold=args.threshold)
     bh = buy_and_hold(test, cfg, with_costs=True)
+    # Dauerhaft short und dauerhaft flat gehoeren dazu: in einem fallenden
+    # Markt verliert Buy-and-Hold, und "der Agent verliert weniger" ist dann
+    # keine Aussage. Beschreibend, keine Modellauswahl.
+    kurz = constant_policy(test, cfg, 0, with_costs=True)
+    flach = constant_policy(test, cfg, 1, with_costs=True)
     rnd = random_policy(test, cfg, seeds=cfg.evaluation.benchmarks.random_seeds)
 
     print("\n" + "=" * 100)
@@ -255,14 +260,34 @@ def main() -> int:
     print("=" * 100)
     print(f"{'':22}{'Sharpe':>9}{'Sortino':>9}{'Rendite':>10}{'Max-DD':>9}"
           f"{'Trades':>8}{'Winrate':>9}{'Kosten':>9}")
-    for name, x in (("Agent", m), ("Buy-and-Hold", bh), ("Random-Policy", rnd)):
+    for name, x in (("Agent", m), ("Buy-and-Hold", bh)):
+        print(f"{name:22}{x.sharpe:>+9.2f}{x.sortino:>+9.2f}"
+              f"{x.net_return*100:>+9.2f}%{x.max_drawdown*100:>8.2f}%"
+              f"{x.n_trades:>8}{x.win_rate*100:>8.1f}%{x.total_costs:>9.0f}")
+    # random_policy liefert ein Buendel von Durchlaeufen, keine einzelne
+    # Metrik: die Werte muessen ueber mean/quantile gelesen werden.
+    print(f"{'Random (Mittel)':22}{rnd.mean('sharpe'):>+9.2f}"
+          f"{rnd.mean('sortino'):>+9.2f}{rnd.mean('net_return')*100:>+9.2f}%"
+          f"{rnd.mean('max_drawdown')*100:>8.2f}%{rnd.mean('n_trades'):>8.0f}"
+          f"{rnd.mean('win_rate')*100:>8.1f}%{rnd.mean('total_costs'):>9.0f}")
+    print(f"{'Random (95 %-Quantil)':22}{rnd.quantile('sharpe', 0.95):>+9.2f}")
+    for name, x in (("Dauerhaft short", kurz), ("Dauerhaft flat", flach)):
         print(f"{name:22}{x.sharpe:>+9.2f}{x.sortino:>+9.2f}"
               f"{x.net_return*100:>+9.2f}%{x.max_drawdown*100:>8.2f}%"
               f"{x.n_trades:>8}{x.win_rate*100:>8.1f}%{x.total_costs:>9.0f}")
     if "train_auc" in detail:
         print(f"\nTrain-AUC auf dem Entwicklungsbereich  {detail['train_auc']:.4f}")
     besser = m.sharpe > bh.sharpe
+    beste_konstant = max((("Buy-and-Hold", bh.sharpe, bh.net_return),
+                          ("dauerhaft short", kurz.sharpe, kurz.net_return),
+                          ("dauerhaft flat", flach.sharpe, flach.net_return)),
+                         key=lambda t: t[1])
     print(f"\nAgent besser als Buy-and-Hold: {'JA' if besser else 'NEIN'}")
+    print(f"Beste konstante Politik auf diesem Block: {beste_konstant[0]} "
+          f"(Sharpe {beste_konstant[1]:+.2f}, Rendite {beste_konstant[2]*100:+.2f} %)")
+    if m.sharpe <= beste_konstant[1]:
+        print("  -> Der Agent bleibt darunter. Er hatte die Aktion zur "
+              "Verfuegung und hat sie nicht genutzt.")
     abstand = (m.sharpe - bh.sharpe) / se if se > 0 else float("nan")
     print(f"Abstand zu Buy-and-Hold  {m.sharpe - bh.sharpe:+.2f} Sharpe "
           f"= {abstand:+.2f} Standardfehler")
@@ -271,6 +296,17 @@ def main() -> int:
     if abs(m.sharpe - bh.sharpe) < 2 * se:
         print("  -> unter zwei Standardfehlern: dieser Block kann die Frage "
               "nicht entscheiden.")
+    # evaluate_model laeuft bewusst ohne Drawdown-Stopp und Haltedauer-Limit,
+    # damit Agent und Benchmarks denselben Zeitraum abdecken. Der EA stoppt
+    # dagegen bei InpMaxDrawdownPct. Steht der gemessene Drawdown darueber,
+    # waere der EA vorher ausgestiegen -- das gehoert in den Bericht.
+    if m.max_drawdown > cfg.env.limits.max_drawdown_stop:
+        print(f"\nACHTUNG: gemessener Drawdown {m.max_drawdown*100:.1f} % liegt "
+              f"ueber dem Stopp von {cfg.env.limits.max_drawdown_stop*100:.0f} %.")
+        print("Die Messung laeuft ohne Stopp, damit Agent und Benchmarks "
+              "denselben Zeitraum abdecken (siehe train.evaluate_model).")
+        print("Der EA waere mit InpMaxDrawdownPct vorher ausgestiegen; diese "
+              "Rendite ist nicht die, die er erzielt haette.")
 
     e = ExperimentEntry.from_config(
         cfg, kind="oos", metrics=m,
@@ -308,7 +344,14 @@ def main() -> int:
                   "total_costs": m.total_costs},
         "buy_and_hold": {"sharpe": bh.sharpe, "net_return": bh.net_return,
                          "max_drawdown": bh.max_drawdown},
-        "random_policy": {"sharpe": rnd.sharpe, "net_return": rnd.net_return},
+        "constant_short": {"sharpe": kurz.sharpe, "net_return": kurz.net_return,
+                           "max_drawdown": kurz.max_drawdown},
+        "constant_flat": {"sharpe": flach.sharpe, "net_return": flach.net_return},
+        "random_policy": {"sharpe_mean": rnd.mean("sharpe"),
+                          "sharpe_p95": rnd.quantile("sharpe", 0.95),
+                          "net_return_mean": rnd.mean("net_return"),
+                          "n_trades_mean": rnd.mean("n_trades")},
+        "risk_limits_applied": False,
         "beats_buy_and_hold": bool(besser),
         "second_use": bool(frueher),
     })
