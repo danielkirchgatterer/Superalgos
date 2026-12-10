@@ -108,6 +108,12 @@ python scripts/15_ppo_vs_supervised.py
 #     21 Fenster/TF-Kombinationen. Siehe docs/RESULTS.md.
 python scripts/16_regime_filter.py --timeframe D1 H4 H1 --profile tickmill_relativ
 
+# 17) Derselbe Filter als Risikobudget UEBER dem gelernten Modell, je Fold im
+#     Walk-Forward. Vorregistriert: Regel agreement, SMA 200d. Ergebnis:
+#     negativ -- keine der acht Varianten schlaegt das Modell ohne Overlay,
+#     auch nicht bei Rendite/Maximalverlust. Siehe docs/RESULTS.md.
+python scripts/17_overlay.py --timeframe H1 --max-folds 24
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 

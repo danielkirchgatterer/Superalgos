@@ -60,6 +60,11 @@ Vorteil nicht, und das Modell, das ihn traegt, ist nicht exportierbar
 den Klassifikator selbst nach ONNX bringen, oder PPO so weit treiben, dass
 er die Messlatte erreicht.
 
+Das Overlay aus Filter und gelerntem Modell (scripts/17_overlay.py) ist
+gemessen und negativ: keine der acht Varianten schlaegt das Modell ohne
+Overlay, auch nicht bei Rendite/Maximalverlust. Es ist damit kein Weg zu einer
+Freigabe.
+
 Der Long/Flat-Regimefilter (scripts/16_regime_filter.py, docs/RESULTS.md) ist
 von diesen Bedingungen getrennt zu bewerten: er hat keine freien Parameter,
 handelt 10- bis 100-mal seltener und senkt den Maximalverlust in 19 von 21

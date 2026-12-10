@@ -916,12 +916,106 @@ Ersatz: das Modell entscheidet die Richtung, der Filter das Risikobudget.
 Dafür braucht es eine neue, unverbrauchte Historie -- ab dem 2026-12-09, bei
 H1 rund 1,4 Jahre für ein Fenster mit ±0,85.
 
+## Das Overlay: Modell entscheidet die Richtung, Filter das Budget -- und es trägt nicht
+
+`scripts/17_overlay.py`, `rlmt5/overlay.py`. Das war der naheliegende nächste
+Schritt, und er ist gemessen und negativ.
+
+Die Idee: der Klassifikator trägt eine Richtung (Median +1,45 Sharpe über 24
+Folds), der Regimefilter senkt den Maximalverlust. Das sind verschiedene
+Größen — also das eine über das andere legen statt sie gegeneinander zu
+stellen. Das Modell entscheidet die Richtung, der Filter das Risikobudget.
+
+**Vorregistriert, vor der ersten Messung festgelegt:** Regel `agreement` —
+Position nur, wenn Modell und Regime in dieselbe Richtung zeigen, sonst flat.
+Das folgt aus der Rollenverteilung, ein Budget kann Risiko nur wegnehmen, nie
+hinzufügen. SMA-Fenster 200 Tage (Faber 2007). Rest: die Konfiguration, die
+den Vergleichswert erzeugt hat — Horizont 6, Mindesthaltedauer 6h, beide
+Merkmalssätze, Schwelle 0, Profil `tickmill_relativ`.
+
+### Ergebnis, H1, 24 Folds, SE des Medians ±0,41
+
+| Regel | SMA | Sharpe~ | Rend~ | MaxDD~ | Rd/DD~ | imMarkt | gegen Messlatte |
+|---|---|---|---|---|---|---|---|
+| **model_only** | — | **+1,45** | **+3,4 %** | 8,7 % | **+0,71** | 100 % | Messlatte |
+| agreement | 50 | +1,31 | +3,3 % | 7,1 % | +0,68 | 50 % | −0,14 (−0,3 SE) |
+| agreement | 100 | +1,01 | +3,2 % | **5,2 %** | +0,51 | 50 % | −0,44 (−1,1 SE) |
+| agreement | 200 | +0,55 | +1,6 % | 6,2 % | +0,23 | 50 % | **−0,90 (−2,2 SE)** |
+| agreement | 400 | +0,65 | +2,1 % | 6,1 % | +0,34 | 54 % | −0,80 (−1,9 SE) |
+| veto_long | 50 | +0,43 | +1,9 % | 7,9 % | +0,18 | 74 % | −1,02 (−2,5 SE) |
+| veto_long | 100 | +1,11 | +2,2 % | 7,8 % | +0,58 | 76 % | −0,35 (−0,8 SE) |
+| veto_long | 200 | +0,75 | +1,9 % | 7,8 % | +0,32 | 78 % | −0,70 (−1,7 SE) |
+| veto_long | 400 | +0,72 | +2,0 % | 9,0 % | +0,38 | 88 % | −0,73 (−1,8 SE) |
+
+`Rd/DD~` ist der Median der foldweisen Verhältnisse, nicht Median durch
+Median.
+
+**Keine der acht Overlay-Varianten schlägt die Messlatte.** Nicht beim
+Sharpe, nicht bei der Rendite, und — das ist der Punkt — **auch nicht bei
+`Rendite/Maximalverlust`**, der Kennzahl, mit der ich den Filter einen
+Abschnitt höher verteidigt habe. `model_only` hat mit +0,71 den höchsten Wert
+von allen neun. Die vorregistrierte Regel liegt bei +0,23.
+
+### Warum es standalone trägt und als Overlay nicht
+
+Der Unterschied ist kein Zufall, er folgt aus der Rolle des Filters.
+
+* **Standalone** ersetzt der Filter eine Position, die *keinen* Vorteil hat:
+  dauerhaft long. Die Hälfte davon wegzunehmen kostet keinen Vorteil, spart
+  aber Swap und schneidet die Abstürze weg. Reiner Gewinn.
+* **Als Overlay** nimmt er die Hälfte der Positionen weg, die *den Vorteil
+  tragen*. Die Richtung des Modells wirkt auf wenigen Bars, die des
+  200-Tage-SMA auf Quartalen — die beiden sind weitgehend unabhängig, also
+  vetoed der Filter die vorteilhaften Positionen ungefähr so oft wie die
+  anderen. Der Vorteil halbiert sich mit der Zeit im Markt, der
+  Maximalverlust nicht im gleichen Maß.
+
+Der Maximalverlust fällt tatsächlich: bei `agreement`/100d auf 5,2 % gegen
+8,7 %, und in 19 von 24 Folds unter der Messlatte. Nur reicht es nicht, weil
+die Rendite stärker fällt. **Die Hypothese "weniger Risiko zu gleicher
+Rendite" ist widerlegt, nicht bestätigt.**
+
+Der Vorzeichentest zeigt dasselbe aus einem anderen Winkel: `agreement`/200d
+liegt in 13 von 24 Folds über der Messlatte (p = 0,419) und beim Median
+trotzdem −0,90 darunter. Es gewinnt also etwas häufiger und verliert dafür
+deutlich größer — das Gegenteil von dem, was ein Risiko-Overlay leisten soll.
+
+### Variantenzählung
+
+Die neun Kombinationen sind je Fold protokolliert. Der Variantenzähler steigt
+damit von 52 auf **61**, die Latte von +1,971 auf **+2,107**. Der beste
+gemessene Median ist weiterhin +1,452 — der Klassifikator ohne Overlay, also
+derselbe Wert wie vorher. Deflationierte Sharpe 0,012.
+
+Der Regimefilter aus dem Abschnitt davor ist in diesem Zähler **nicht**
+enthalten: er läuft über den ganzen Entwicklungsbereich statt über Folds, und
+sein Eintrag würde den foldbasierten Bericht verwässern. Von Hand gezählt
+sind es +1 vorregistrierte Variante, oder +7, wenn man aus der Spanne
+auswählt.
+
+### Was gültig bleibt
+
+Zwei Dinge, die diese Messung nicht umwirft:
+
+1. **Der Filter als Ersatz für Buy-and-Hold** steht unverändert: 19 von 21
+   Fenster/TF-Kombinationen mit geringerem Maximalverlust, eine Regel ohne
+   freie Parameter.
+2. **Die Gleichheitsprüfung.** `tests/test_overlay.py` belegt, dass die
+   vorab gerechnete Aktionsfolge des Klassifikators bis auf 1e-9 dasselbe
+   liefert wie ein Durchlauf im Environment. Das Overlay rechnet also auf
+   genau dem Modell, das gemessen wurde, und nicht auf einem anderen.
+
+Für PPO ist dieses Overlay **nicht** gemessen und mit diesem Code auch nicht
+messbar: PPOs Beobachtung enthält den Zustand, seine Aktionsfolge hängt also
+davon ab, was das Overlay vorher getan hat. Das bräuchte einen Eingriff im
+Environment. Nach diesem Ergebnis lohnt er nicht.
+
 ## Freigabestatus
 
 | Bedingung | Stand |
 |---|---|
 | 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | im Walk-Forward formal erfüllt (8 von 12), **auf dem gesperrten Block nicht** |
-| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,037 bei 52 Varianten |
+| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,012 bei 61 Varianten, Latte +2,107 |
 | 0.5 Vorteil hält bei doppeltem Spread | für PPO nicht erfüllt (Nulldurchgang bei Kostenfaktor 2,94); der Regimefilter handelt 10- bis 100-mal seltener und ist davon kaum betroffen |
 | 0.10 Gesperrter Block einmal gemessen | **erledigt**, Ergebnis negativ |
 | 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |
@@ -963,6 +1057,7 @@ Was sich nach dieser Messung **nicht** lohnt: weitere Reward-Varianten,
 weitere Timeframes, weitere Hyperparameter. Das ist gerechnet, mehrfach, und
 die Bilanz steht oben.
 
-Was sich **doch** lohnt, steht einen Abschnitt höher: der Regimefilter als
-Risikobudget-Overlay über ein gelerntes Modell, geprüft auf Historie ab dem
-2026-12-09.
+Das Overlay über ein gelerntes Modell ist gemessen und negativ: keine der
+acht Varianten schlägt das Modell ohne Overlay, auch nicht bei
+`Rendite/Maximalverlust`. Was bleibt, ist der Filter als **Ersatz** für
+Buy-and-Hold, geprüft auf unverbrauchter Historie ab dem 2026-12-09.
