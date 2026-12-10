@@ -588,8 +588,20 @@ sauber; der Vergleich jeder Zeile gegen den eigenen Benchmark ist es. Und der
 sagt: **der zweite Merkmalssatz trägt den Befund, nicht der erste.**
 
 Daraus folgt eine konkrete Konsequenz für die Lieferung: die zehn neuen
-Features müssen nach MQL5, sonst ist dieser Befund nicht handelbar. Der Export
-ist bis dahin absichtlich gesperrt (`assert_features_portable`).
+Features müssen nach MQL5, sonst ist dieser Befund nicht handelbar.
+
+**Das ist erledigt.** `RLFeatures.mqh` rechnet alle zwanzig Features, die
+Parität ist auf Ebene 2 nachgewiesen (4.000 echte H1-Bars, jede Spalte
+einzeln; und auf dem echten Export 500 Beobachtungen, 0 außer Toleranz,
+größte Abweichung 2,35e-07), und `assert_features_portable` lässt den Export
+jetzt durch. Zwei echte Fehler kamen dabei heraus — eine zerstörte laufende
+Summe in `RLSma`, die `atr_regime` leer werden ließ, und ein Faktor 1000 in
+den Zeitstempeln des Testharness, der die vier Zeitfeatures konstant machte.
+Beide in `docs/PARITY.md` beschrieben.
+
+Was damit **nicht** erledigt ist: der Export enthält eine PPO-Policy, der
+Befund steckt in einem Klassifikator. Siehe unten, Punkt 3, und
+`docs/RUNBOOK_DEMO_LIVE.md` Bedingung 0.13.
 
 ### Was diesen Befund noch nicht zu einem Ergebnis macht
 
@@ -605,7 +617,11 @@ ist bis dahin absichtlich gesperrt (`assert_features_portable`).
    anders aus, skalieren alle Kosten proportional.
 3. **Es ist kein PPO-Agent**, sondern ein Klassifikator, der nur die letzte
    Bar sieht. Als Diagnose gedacht, ist er jetzt der bessere Wert — was für
-   sich genommen ein Befund über PPO ist.
+   sich genommen ein Befund über PPO ist. Für die Lieferung ist es der
+   wichtigste offene Punkt: der EA lädt eine PPO-Policy als ONNX, und
+   `export_policy` kann einen Gradient-Boosting-Klassifikator nicht
+   exportieren. Solange das so bleibt, trägt das auslieferbare Artefakt den
+   Befund nicht.
 4. **Der gesperrte Out-of-Sample-Block ist unangetastet.** Er ist der einzige
    Test, der keine Mehrfachtest-Korrektur braucht, und er ist einmal
    verwendbar.
