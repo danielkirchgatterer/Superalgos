@@ -41,7 +41,7 @@ int SplitLine(const string line, string &out[])
 //| bars.csv lesen. Index 0 ist die erste (aelteste) Zeile.           |
 //+------------------------------------------------------------------+
 int LoadBars(const string file, double &o[], double &h[], double &l[],
-             double &c[], double &v[])
+             double &c[], double &v[], datetime &t[])
 {
    int fh = FileOpen(file, FILE_READ | FILE_TXT | FILE_ANSI);
    if(fh == INVALID_HANDLE)
@@ -55,7 +55,7 @@ int LoadBars(const string file, double &o[], double &h[], double &l[],
 
    int cap = 4096, n = 0;
    ArrayResize(o, cap); ArrayResize(h, cap); ArrayResize(l, cap);
-   ArrayResize(c, cap); ArrayResize(v, cap);
+   ArrayResize(c, cap); ArrayResize(v, cap); ArrayResize(t, cap);
    while(!FileIsEnding(fh))
    {
       string line = FileReadString(fh);
@@ -66,8 +66,11 @@ int LoadBars(const string file, double &o[], double &h[], double &l[],
       {
          cap *= 2;
          ArrayResize(o, cap); ArrayResize(h, cap); ArrayResize(l, cap);
-         ArrayResize(c, cap); ArrayResize(v, cap);
+         ArrayResize(c, cap); ArrayResize(v, cap); ArrayResize(t, cap);
       }
+      // Spalte 0 ist die Zeit im Format "2025.03.21 02:00". StringToTime
+      // liest sie als Serverzeit; die Vorlage schreibt UTC.
+      t[n] = StringToTime(f[0]);
       o[n] = StringToDouble(f[1]);
       h[n] = StringToDouble(f[2]);
       l[n] = StringToDouble(f[3]);
@@ -77,7 +80,7 @@ int LoadBars(const string file, double &o[], double &h[], double &l[],
    }
    FileClose(fh);
    ArrayResize(o, n); ArrayResize(h, n); ArrayResize(l, n);
-   ArrayResize(c, n); ArrayResize(v, n);
+   ArrayResize(c, n); ArrayResize(v, n); ArrayResize(t, n);
    return n;
 }
 
@@ -88,7 +91,8 @@ void OnStart()
                RL_WINDOW, RL_FEATURE_COUNT, InpTolerance);
 
    double o[], h[], l[], c[], v[];
-   int n = LoadBars(InpBarsFile, o, h, l, c, v);
+   datetime t[];
+   int n = LoadBars(InpBarsFile, o, h, l, c, v, t);
    if(n <= 0) return;
    PrintFormat("%d Bars geladen aus %s", n, InpBarsFile);
 
@@ -101,9 +105,16 @@ void OnStart()
    p.bollinger = RL_PERIOD_BOLLINGER;
    p.sma_dist = RL_PERIOD_SMA_DIST;
    p.volume_z = RL_PERIOD_VOLUME_Z;
+   p.ret_mid = RL_PERIOD_RET_MID;
+   p.ret_long = RL_PERIOD_RET_LONG;
+   p.trend_slope = RL_PERIOD_TREND_SLOPE;
+   p.vol_short = RL_PERIOD_VOL_SHORT;
+   p.vol_long = RL_PERIOD_VOL_LONG;
+   p.atr_regime = RL_PERIOD_ATR_REGIME;
+   p.range_pos = RL_PERIOD_RANGE_POS;
 
    double feat[];
-   int warm = RLComputeFeatures(o, h, l, c, v, n, p, feat);
+   int warm = RLComputeFeatures(o, h, l, c, v, t, n, p, feat);
    PrintFormat("Features berechnet, Warmup %d Bars (erwartet %d)",
                warm, RL_WARMUP_BARS);
 

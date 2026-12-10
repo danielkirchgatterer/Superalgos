@@ -285,8 +285,9 @@ void OnTick()
    }
 
    double o[], h[], l[], c[], v[];
+   datetime t[];
    ArrayResize(o, holte); ArrayResize(h, holte); ArrayResize(l, holte);
-   ArrayResize(c, holte); ArrayResize(v, holte);
+   ArrayResize(c, holte); ArrayResize(v, holte); ArrayResize(t, holte);
    for(int i = 0; i < holte; i++)
    {
       int src = holte - 1 - i;        // rates[0] ist die jüngste
@@ -295,6 +296,11 @@ void OnTick()
       l[i] = rates[src].low;
       c[i] = rates[src].close;
       v[i] = (double)rates[src].tick_volume;
+      // Oeffnungszeit der Bar. Die Features fuer Tageszeit und Wochentag
+      // lesen sie; MT5 liefert sie als Serverzeit, Python rechnet in UTC.
+      // Stimmt die Serverzeit nicht mit UTC ueberein, sind diese vier
+      // Features verschoben -- siehe docs/PARITY.md.
+      t[i] = rates[src].time;
    }
 
    RLPeriods p;
@@ -306,9 +312,16 @@ void OnTick()
    p.bollinger = RL_PERIOD_BOLLINGER;
    p.sma_dist = RL_PERIOD_SMA_DIST;
    p.volume_z = RL_PERIOD_VOLUME_Z;
+   p.ret_mid = RL_PERIOD_RET_MID;
+   p.ret_long = RL_PERIOD_RET_LONG;
+   p.trend_slope = RL_PERIOD_TREND_SLOPE;
+   p.vol_short = RL_PERIOD_VOL_SHORT;
+   p.vol_long = RL_PERIOD_VOL_LONG;
+   p.atr_regime = RL_PERIOD_ATR_REGIME;
+   p.range_pos = RL_PERIOD_RANGE_POS;
 
    double feat[];
-   int warm = RLComputeFeatures(o, h, l, c, v, holte, p, feat);
+   int warm = RLComputeFeatures(o, h, l, c, v, t, holte, p, feat);
    if(warm >= holte)
    {
       if(InpVerbose) Print("Features noch nicht vollstaendig. Kein Handel.");

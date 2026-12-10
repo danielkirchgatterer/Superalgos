@@ -89,9 +89,21 @@ class _LogitPolicy:
 #: Reihenfolge von ``features.FEATURE_ORDER``. Wer hier etwas eintraegt, ohne
 #: die MQL5-Seite zu schreiben, baut einen EA, der eine andere Beobachtung
 #: bildet als Python -- lautlos.
+# Die Reihenfolge, in der mql5/Include/RLFeatures.mqh seine Werte ablegt.
+# Sie muss Zeichen fuer Zeichen zu rlmt5.features.FEATURE_ORDER passen; der
+# Test unten haelt beide aneinander, damit eine Erweiterung auf einer Seite
+# nicht stillschweigend eine andere Beobachtung bildet.
+#
+# Die Features 10-19 (zweiter Satz) liegen in RLFeatures.mqh im Block
+# ``if(RL_FEATURE_COUNT >= 20)``. hour_* und dow_* lesen den Zeitstempel der
+# Bar: in Python die UTC-Indexzeit, in MQL5 ``rates[].time``, also
+# Serverzeit. Weicht die Serverzeit des Brokers von UTC ab, verschieben sich
+# genau diese vier Werte -- siehe docs/PARITY.md.
 MQL5_FEATURE_ORDER: tuple[str, ...] = (
     "log_return", "atr_range", "atr_body", "atr_close_dist", "rsi_centered",
     "macd_atr", "macd_hist_atr", "bb_width", "volume_z", "atr_rel",
+    "ret_mid", "ret_long", "trend_slope", "vol_ratio", "atr_regime",
+    "range_pos", "hour_sin", "hour_cos", "dow_sin", "dow_cos",
 )
 MQL5_SUPPORTED_FEATURES: frozenset[str] = frozenset(MQL5_FEATURE_ORDER)
 

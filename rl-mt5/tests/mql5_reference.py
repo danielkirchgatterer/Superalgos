@@ -109,15 +109,31 @@ def macd(close, fast, slow, signal):
 
 
 def sma(x, period):
+    """Wie RLSma: laufende Summe, die an jedem leeren Wert neu beginnt.
+
+    Ohne den Neubeginn bliebe die Summe nach einem EMPTY_VALUE fuer immer
+    unbrauchbar (in MQL5, weil DBL_MAX die Stellen frisst; hier, weil NaN
+    sich fortpflanzt). Aufgefallen an atr_regime, das sma auf den ATR
+    anwendet -- und der beginnt mit leeren Werten.
+    """
     n = len(x)
     out = np.full(n, EMPTY)
     if period <= 0 or n < period:
         return out
-    s = float(np.sum(x[:period]))
-    out[period - 1] = s / period
-    for i in range(period, n):
-        s += x[i] - x[i - period]
-        out[i] = s / period
+    s = 0.0
+    gueltig = 0
+    for i in range(n):
+        if np.isnan(x[i]):
+            s = 0.0
+            gueltig = 0
+            continue
+        s += float(x[i])
+        gueltig += 1
+        if gueltig > period:
+            s -= float(x[i - period])
+            gueltig = period
+        if gueltig == period:
+            out[i] = s / period
     return out
 
 
@@ -129,6 +145,8 @@ def rolling_std(x, period):
         return out
     for i in range(period - 1, n):
         w = x[i - period + 1:i + 1]
+        if np.any(np.isnan(w)):
+            continue
         m = float(np.sum(w)) / period
         v = float(np.sum((w - m) ** 2)) / period
         out[i] = np.sqrt(v)
@@ -146,16 +164,75 @@ def rolling_zscore(x, period):
     return out
 
 
+def rolling_max(x, period):
+    """Wie RLRollingMax: leeres Fenster bleibt leer."""
+    n = len(x)
+    out = np.full(n, EMPTY)
+    if period <= 0 or n < period:
+        return out
+    for i in range(period - 1, n):
+        w = x[i - period + 1:i + 1]
+        if np.any(np.isnan(w)):
+            continue
+        out[i] = float(np.max(w))
+    return out
+
+
+def rolling_min(x, period):
+    n = len(x)
+    out = np.full(n, EMPTY)
+    if period <= 0 or n < period:
+        return out
+    for i in range(period - 1, n):
+        w = x[i - period + 1:i + 1]
+        if np.any(np.isnan(w)):
+            continue
+        out[i] = float(np.min(w))
+    return out
+
+
+def linreg_slope(x, period):
+    """Wie RLLinregSlope: Steigung in Werteinheiten je Bar."""
+    n = len(x)
+    out = np.full(n, EMPTY)
+    if period < 2 or n < period:
+        return out
+    x_bar = (period - 1) / 2.0
+    nenner = float(np.sum((np.arange(period) - x_bar) ** 2))
+    if nenner <= 0.0:
+        return out
+    for i in range(period - 1, n):
+        w = x[i - period + 1:i + 1]
+        if np.any(np.isnan(w)):
+            continue
+        y_bar = float(np.sum(w)) / period
+        zaehler = 0.0
+        for k in range(period):
+            zaehler += (k - x_bar) * (float(w[k]) - y_bar)
+        out[i] = zaehler / nenner
+    return out
+
+
 FEATURE_ORDER = (
     "log_return", "atr_range", "atr_body", "atr_close_dist", "rsi_centered",
     "macd_atr", "macd_hist_atr", "bb_width", "volume_z", "atr_rel",
+    # Zweiter Satz. In RLFeatures.mqh im Block ``if(RL_FEATURE_COUNT >= 20)``,
+    # hier ueber ``n_features`` von compute_features.
+    "ret_mid", "ret_long", "trend_slope", "vol_ratio", "atr_regime",
+    "range_pos", "hour_sin", "hour_cos", "dow_sin", "dow_cos",
 )
 
 
-def compute_features(open_, high, low, close, volume, periods):
-    """Wie RLComputeFeatures. ``periods`` ist ein dict mit den Perioden."""
+def compute_features(open_, high, low, close, volume, periods,
+                     times=None, n_features=10):
+    """Wie RLComputeFeatures. ``periods`` ist ein dict mit den Perioden.
+
+    ``n_features`` entspricht RL_FEATURE_COUNT: bei 20 wird der zweite Satz
+    mitgerechnet, und dann sind ``times`` (Epoch-Sekunden je Bar) Pflicht --
+    in MQL5 ist das ``rates[].time``.
+    """
     n = len(close)
-    feat = np.full((n, len(FEATURE_ORDER)), EMPTY)
+    feat = np.full((n, n_features), EMPTY)
     if n <= 1:
         return feat
 
@@ -184,6 +261,73 @@ def compute_features(open_, high, low, close, volume, periods):
                       else (2.0 * k * bbs[i]) / bbm[i])
         feat[i, 8] = volz[i]
         feat[i, 9] = a[i] / close[i] if close[i] > 0.0 else EMPTY
+
+    if n_features < 20:
+        return feat
+    if times is None:
+        raise ValueError("Der zweite Satz braucht times (Epoch-Sekunden je Bar)")
+
+    logc = np.where(close > 0.0, np.log(np.where(close > 0.0, close, 1.0)), EMPTY)
+    lr = np.full(n, EMPTY)
+    for i in range(1, n):
+        if not np.isnan(logc[i]) and not np.isnan(logc[i - 1]):
+            lr[i] = logc[i] - logc[i - 1]
+
+    vol_mid = rolling_std(lr, periods["ret_mid"])
+    vol_long_r = rolling_std(lr, periods["ret_long"])
+    vol_kurz = rolling_std(lr, periods["vol_short"])
+    vol_lang = rolling_std(lr, periods["vol_long"])
+    slope = linreg_slope(close, periods["trend_slope"])
+    atr_sma = sma(a, periods["atr_regime"])
+    hoch = rolling_max(high, periods["range_pos"])
+    tief = rolling_min(low, periods["range_pos"])
+
+    for i in range(1, n):
+        if np.isnan(a[i]) or a[i] <= 0.0:
+            continue
+        a2 = a[i]
+
+        if (i >= periods["ret_mid"] and not np.isnan(logc[i])
+                and not np.isnan(logc[i - periods["ret_mid"]])
+                and not np.isnan(vol_mid[i])):
+            vv = vol_mid[i] * np.sqrt(float(periods["ret_mid"]))
+            if vv > 0.0:
+                feat[i, 10] = (logc[i] - logc[i - periods["ret_mid"]]) / vv
+        if (i >= periods["ret_long"] and not np.isnan(logc[i])
+                and not np.isnan(logc[i - periods["ret_long"]])
+                and not np.isnan(vol_long_r[i])):
+            vv = vol_long_r[i] * np.sqrt(float(periods["ret_long"]))
+            if vv > 0.0:
+                feat[i, 11] = (logc[i] - logc[i - periods["ret_long"]]) / vv
+
+        feat[i, 12] = EMPTY if np.isnan(slope[i]) else slope[i] / a2
+
+        if (not np.isnan(vol_kurz[i]) and not np.isnan(vol_lang[i])
+                and vol_lang[i] > 0.0):
+            verh = vol_kurz[i] / vol_lang[i]
+            if verh > 0.0:
+                feat[i, 13] = np.log(verh)
+
+        if not np.isnan(atr_sma[i]) and atr_sma[i] > 0.0:
+            verh = a2 / atr_sma[i]
+            if verh > 0.0:
+                feat[i, 14] = np.log(verh)
+
+        if not np.isnan(hoch[i]) and not np.isnan(tief[i]):
+            spanne = hoch[i] - tief[i]
+            feat[i, 15] = ((close[i] - tief[i]) / spanne - 0.5
+                           if spanne > 0.0 else 0.0)
+
+        # MQL5 zaehlt day_of_week ab Sonntag, pandas ab Montag: (dow + 6) % 7.
+        sek = int(times[i])
+        tage, rest = divmod(sek, 86400)
+        stunde = rest // 3600 + (rest % 3600) // 60 / 60.0
+        dow_mql5 = (tage + 4) % 7
+        tag = float((dow_mql5 + 6) % 7)
+        feat[i, 16] = np.sin(2.0 * np.pi * stunde / 24.0)
+        feat[i, 17] = np.cos(2.0 * np.pi * stunde / 24.0)
+        feat[i, 18] = np.sin(2.0 * np.pi * tag / 7.0)
+        feat[i, 19] = np.cos(2.0 * np.pi * tag / 7.0)
     return feat
 
 

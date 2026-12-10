@@ -42,13 +42,14 @@ def gebaut(tmp_path_factory):
     """RLFeatures.mqh mit einem Scaler uebersetzen, dessen Werte wir kennen."""
     out = tmp_path_factory.mktemp("mql5")
     cfg = Config.load().with_overrides({"timeframe": "H1", "features": {"window": 8}})
+    aktiv = list(cfg.resolved.features.active)
 
     # Einen Scaler-Header mit bekannten Werten erzeugen: Zentrum 0, Streuung 1.
     # So trennt der Test Featurefehler von Skalierfehlern.
     class _Eins:
-        center = [0.0] * len(FEATURE_ORDER)
-        scale = [1.0] * len(FEATURE_ORDER)
-        columns = list(FEATURE_ORDER)
+        center = [0.0] * len(aktiv)
+        scale = [1.0] * len(aktiv)
+        columns = list(aktiv)
         clip_sigma = cfg.features.clip.sigma
         kind = "robust"
         fit_rows = 0
@@ -74,18 +75,32 @@ def _run(binary, df, window):
     o = df["open"].to_numpy(float); h = df["high"].to_numpy(float)
     l = df["low"].to_numpy(float);  c = df["close"].to_numpy(float)
     v = df["volume"].to_numpy(float)
+    # Die Zeitstempel braucht RLComputeFeatures fuer hour_sin/cos und
+    # dow_sin/cos. Als Epoch-Sekunden, weil MQL5 datetime genau das ist.
+    import pandas as pd
+    idx = pd.DatetimeIndex(df.index)
+    if idx.tz is None:
+        idx = idx.tz_localize("UTC")
+    # Nicht ueber astype("int64") // 1e9: der Index ist datetime64[us], die
+    # Zahl also Mikrosekunden, und die Division waere um Faktor 1000 daneben.
+    # Genau das hat die vier Zeitfeatures erst konstant aussehen lassen.
+    sek = np.asarray(idx.tz_convert("UTC").tz_localize(None),
+                     dtype="datetime64[s]").astype("int64")
     n = len(df)
     lines = [f"{n} {window}"]
     # Volle Genauigkeit, aber als reine Zahl: repr() eines numpy-Skalars
     # ergibt "np.float64(...)", was C++ nicht lesen kann.
     for i in range(n):
-        lines.append(" ".join(f"{float(x):.17g}" for x in (o[i], h[i], l[i], c[i], v[i])))
+        zahlen = " ".join(f"{float(x):.17g}" for x in (o[i], h[i], l[i], c[i], v[i]))
+        lines.append(f"{zahlen} {int(sek[i])}")
     r = subprocess.run([str(binary)], input="\n".join(lines), capture_output=True,
                        text=True, timeout=300)
     assert r.returncode == 0, f"Lauf fehlgeschlagen: {r.stderr}"
     parts = r.stdout.strip().split("\n")
     warm = int(parts[0])
-    feat = np.array([float(x) for x in parts[1].split()]).reshape(n, len(FEATURE_ORDER))
+    werte = np.array([float(x) for x in parts[1].split()])
+    assert werte.size % n == 0, f"{werte.size} Werte passen nicht zu {n} Bars"
+    feat = werte.reshape(n, werte.size // n)
     n_obs = int(parts[2])
     obs = np.array([float(x) for x in parts[3].split()]) if n_obs else None
     return warm, feat, obs
@@ -115,7 +130,7 @@ def test_every_feature_matches_python_on_real_bars(gebaut):
 
     start = cfg.resolved.features.warmup_bars
     fehler = []
-    for k, name in enumerate(FEATURE_ORDER):
+    for k, name in enumerate(cfg.resolved.features.active):
         a, b = got[start:, k], want[start:, k]
         m = np.isfinite(b)
         if not m.any():
@@ -144,9 +159,10 @@ def test_observation_matches_env_on_real_bars(gebaut):
     df = load_parquet(p).iloc[:3000]
 
     # Scaler mit Zentrum 0 und Streuung 1, wie im uebersetzten Header.
+    aktiv = list(cfg.resolved.features.active)
     scaler = FeatureScaler(
-        kind="robust", center=np.zeros(len(FEATURE_ORDER)),
-        scale=np.ones(len(FEATURE_ORDER)), columns=list(FEATURE_ORDER),
+        kind="robust", center=np.zeros(len(aktiv)),
+        scale=np.ones(len(aktiv)), columns=aktiv,
         clip_sigma=cfg.features.clip.sigma, fit_rows=0,
     )
     sub = cfg.with_overrides({
@@ -247,9 +263,10 @@ def test_comparison_catches_a_broken_formula(tmp_path, beschreibung, alt, neu):
     # die eine Streuung != 1 braucht, um sichtbar zu werden.
     streuung = 2.0 if "Begrenzung" in beschreibung else 1.0
     header = tmp_path / "RLScaler.mqh"
+    aktiv = list(cfg.resolved.features.active)
     scaler = FeatureScaler(
-        kind="robust", center=np.zeros(len(FEATURE_ORDER)),
-        scale=np.full(len(FEATURE_ORDER), streuung), columns=list(FEATURE_ORDER),
+        kind="robust", center=np.zeros(len(aktiv)),
+        scale=np.full(len(aktiv), streuung), columns=aktiv,
         clip_sigma=cfg.features.clip.sigma, fit_rows=0,
     )
     scaler.to_mqh(header, resolved=cfg.resolved.features, window=8,
@@ -269,7 +286,7 @@ def test_comparison_catches_a_broken_formula(tmp_path, beschreibung, alt, neu):
     start = cfg.resolved.features.warmup_bars
 
     abweichung = 0.0
-    for k in range(len(FEATURE_ORDER)):
+    for k in range(len(aktiv)):
         a, b = got[start:, k], want[start:, k]
         m = np.isfinite(b) & np.isfinite(a)
         if m.any():
@@ -464,3 +481,138 @@ def test_paritaetsexport_erzwingt_den_vorlauf():
         with pytest.raises(ValueError, match="Vorlauf"):
             write_parity_csv(schmal, refs2, d / "b2.csv", d / "e2.csv",
                              index_offset=0, resolved=res)
+
+
+# ---------------------------------------------------------------------------
+# Zweiter Merkmalssatz (Features 10-19)
+# ---------------------------------------------------------------------------
+# Der positive Befund aus docs/RESULTS.md haengt an diesen zehn Features: der
+# erste Satz allein liegt unter seinem eigenen Buy-and-Hold. Ohne Paritaet auf
+# dem zweiten Satz ist der Befund also nicht handelbar, und der ONNX-Export
+# waere eine Attrappe. Deshalb dieselbe Pruefung wie oben, nur mit allen
+# zwanzig Features eingeschaltet.
+
+V2_SCHALTER = {
+    "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
+    "atr_regime": True, "range_position": True, "time_of_day": True,
+    "day_of_week": True,
+}
+
+
+def test_mql5_feature_order_matches_python():
+    """Beide Reihenfolgen muessen Zeichen fuer Zeichen gleich sein.
+
+    Wuerde eine Seite erweitert und die andere nicht, schiebe der EA
+    stillschweigend andere Zahlen in dieselbe Policy -- ohne Fehlermeldung
+    und mit plausibel aussehenden Aktionen.
+    """
+    from rlmt5.features import FEATURE_ORDER as PY_ORDER
+
+    assert tuple(FEATURE_ORDER) == tuple(PY_ORDER), (
+        "rlmt5.export_onnx.MQL5_FEATURE_ORDER und rlmt5.features.FEATURE_ORDER "
+        "sind auseinandergelaufen"
+    )
+
+
+@pytest.fixture(scope="module")
+def gebaut_v2(tmp_path_factory):
+    """Wie ``gebaut``, aber mit allen zwanzig Features."""
+    out = tmp_path_factory.mktemp("mql5v2")
+    cfg = Config.load().with_overrides({
+        "timeframe": "H1",
+        "features": {"window": 8, "set": dict(V2_SCHALTER)},
+    })
+    assert len(cfg.resolved.features.active) == 20, cfg.resolved.features.active
+
+    class _Eins:
+        center = [0.0] * 20
+        scale = [1.0] * 20
+        columns = list(cfg.resolved.features.active)
+        clip_sigma = cfg.features.clip.sigma
+        kind = "robust"
+        fit_rows = 0
+        fit_start = "-"
+        fit_end = "-"
+        to_mqh = FeatureScaler.to_mqh
+
+    header = out / "RLScaler.mqh"
+    _Eins.to_mqh(_Eins(), header, resolved=cfg.resolved.features, window=8,
+                 env=cfg.resolved.env)
+
+    r = subprocess.run(
+        ["bash", str(HARNESS / "build.sh"), str(header), str(out)],
+        capture_output=True, text=True,
+    )
+    assert r.returncode == 0, f"Build fehlgeschlagen:\n{r.stdout}\n{r.stderr}"
+    return out / "rlfeatures", cfg, r.stdout
+
+
+def _echte_bars(cfg, n=4000):
+    from rlmt5.data import load_parquet, parquet_path
+
+    p = parquet_path(ROOT / cfg.data.cache_dir, cfg.data.symbol, "H1", cfg.data.source)
+    if not p.exists():
+        pytest.skip("H1-Parquet fehlt - zuerst scripts/01_fetch_data.py")
+    return load_parquet(p).iloc[:n]
+
+
+def test_v2_header_declares_twenty_features(gebaut_v2):
+    """RL_FEATURE_COUNT muss 20 sein, sonst prueft der Rest nichts."""
+    _, cfg, _ = gebaut_v2
+    kopf = (Path(gebaut_v2[0]).parent / "RLScaler.mqh").read_text(encoding="utf-8")
+    assert "#define RL_FEATURE_COUNT 20" in kopf, (
+        "Der exportierte Header kennt den zweiten Satz nicht"
+    )
+
+
+def test_every_v2_feature_matches_python_on_real_bars(gebaut_v2):
+    """Alle zwanzig Features auf echten H1-Bars, jedes einzeln benannt."""
+    binary, cfg, _ = gebaut_v2
+    df = _echte_bars(cfg)
+
+    warm, got, _ = _run(binary, df, 8)
+    want = compute_features(df, cfg.resolved.features, cfg.features.set).to_numpy(float)
+    assert got.shape == want.shape, f"{got.shape} gegen {want.shape}"
+
+    start = cfg.resolved.features.warmup_bars
+    fehler = []
+    geprueft = []
+    for k, name in enumerate(FEATURE_ORDER):
+        a, b = got[start:, k], want[start:, k]
+        m = np.isfinite(b)
+        if not m.any():
+            fehler.append(f"{name}: Python liefert nirgends ein Ergebnis")
+            continue
+        if not np.all(np.isfinite(a[m])):
+            fehler.append(f"{name}: MQL5 liefert kein Ergebnis, wo Python eines hat")
+            continue
+        d = float(np.max(np.abs(a[m] - b[m])))
+        rel = d / max(1e-12, float(np.max(np.abs(b[m]))))
+        if d > 1e-9 and rel > 1e-9:
+            fehler.append(f"{name}: max. Abweichung {d:.3g} (relativ {rel:.3g})")
+        else:
+            geprueft.append(name)
+    assert not fehler, "\n".join(fehler)
+    assert len(geprueft) == 20, f"nur {len(geprueft)} Features verglichen"
+
+
+def test_time_features_are_not_constant(gebaut_v2):
+    """hour_sin/cos und dow_sin/cos muessen sich tatsaechlich bewegen.
+
+    Ein Zeitstempel, der im Harness als 0 ankommt, liefert vier konstante
+    Spalten -- und die stimmen dann auf beiden Seiten ueberein, ohne dass
+    etwas geprueft waere.
+    """
+    binary, cfg, _ = gebaut_v2
+    df = _echte_bars(cfg, 500)
+    _, got, _ = _run(binary, df, 8)
+
+    for name in ("hour_sin", "hour_cos", "dow_sin", "dow_cos"):
+        k = FEATURE_ORDER.index(name)
+        spalte = got[cfg.resolved.features.warmup_bars:, k]
+        spalte = spalte[np.isfinite(spalte)]
+        if spalte.size == 0:
+            spalte = got[:, k][np.isfinite(got[:, k])]
+        assert spalte.size > 0, f"{name}: keine Werte"
+        assert float(np.ptp(spalte)) > 1e-6, f"{name} ist konstant {spalte[0]}"
+        assert np.all(np.abs(spalte) <= 1.0 + 1e-12), f"{name} ausserhalb [-1,1]"

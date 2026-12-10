@@ -169,13 +169,23 @@ void RLSma(const double &x[], int n, int period, double &out[])
    ArrayResize(out, n);
    for(int i = 0; i < n; i++) out[i] = EMPTY_VALUE;
    if(period <= 0 || n < period) return;
+   // Die laufende Summe wird an jedem EMPTY_VALUE zurueckgesetzt. Ohne das
+   // waere sie fuer den Rest der Reihe zerstoert: EMPTY_VALUE ist DBL_MAX,
+   // und DBL_MAX wieder abzuziehen gibt die verlorenen Stellen nicht
+   // zurueck. Gemerkt an atr_regime, das RLSma auf den ATR anwendet -- der
+   // beginnt mit period-1 leeren Werten, und die Reihe kam als unendlich
+   // heraus. Python (pandas rolling(min_periods=period)) liefert NaN,
+   // solange ein NaN im Fenster steht, und danach wieder Werte; genau das
+   // macht die Zaehlung gueltiger Werte hier nach.
    double sum = 0.0;
-   for(int i = 0; i < period; i++) sum += x[i];
-   out[period - 1] = sum / period;
-   for(int i = period; i < n; i++)
+   int gueltig = 0;
+   for(int i = 0; i < n; i++)
    {
-      sum += x[i] - x[i - period];
-      out[i] = sum / period;
+      if(x[i] == EMPTY_VALUE) { sum = 0.0; gueltig = 0; continue; }
+      sum += x[i];
+      gueltig++;
+      if(gueltig > period) { sum -= x[i - period]; gueltig = period; }
+      if(gueltig == period) out[i] = sum / period;
    }
 }
 
@@ -193,6 +203,12 @@ void RLRollingStd(const double &x[], int n, int period, double &out[])
    if(period <= 0 || n < period) return;
    for(int i = period - 1; i < n; i++)
    {
+      // Ein EMPTY_VALUE im Fenster macht das Ergebnis unbrauchbar; Python
+      // liefert dort NaN. Also erst pruefen, dann rechnen.
+      bool voll = true;
+      for(int k = i - period + 1; k <= i; k++)
+         if(x[k] == EMPTY_VALUE) { voll = false; break; }
+      if(!voll) continue;
       double m = 0.0;
       for(int k = i - period + 1; k <= i; k++) m += x[k];
       m /= period;
@@ -226,9 +242,95 @@ void RLRollingZScore(const double &x[], int n, int period, double &out[])
 //| Perioden, wie sie das Manifest nennt. Muessen zur exportierten    |
 //| Policy passen -- der Paritaetstest prueft genau das.              |
 //+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
+//| Hoechster und tiefster Wert der letzten period Bars, aktuelle     |
+//| eingeschlossen. Eine EMPTY_VALUE im Fenster macht das Fenster     |
+//| ungueltig, genau wie NaN in indicators._rolling.                  |
+//+------------------------------------------------------------------+
+void RLRollingMax(const double &x[], int n, int period, double &out[])
+{
+   ArrayResize(out, n);
+   for(int i = 0; i < n; i++) out[i] = EMPTY_VALUE;
+   if(period <= 0 || n < period) return;
+   for(int i = period - 1; i < n; i++)
+   {
+      double best = -DBL_MAX;
+      bool ok = true;
+      for(int k = i - period + 1; k <= i; k++)
+      {
+         if(x[k] == EMPTY_VALUE) { ok = false; break; }
+         if(x[k] > best) best = x[k];
+      }
+      if(ok) out[i] = best;
+   }
+}
+
+void RLRollingMin(const double &x[], int n, int period, double &out[])
+{
+   ArrayResize(out, n);
+   for(int i = 0; i < n; i++) out[i] = EMPTY_VALUE;
+   if(period <= 0 || n < period) return;
+   for(int i = period - 1; i < n; i++)
+   {
+      double best = DBL_MAX;
+      bool ok = true;
+      for(int k = i - period + 1; k <= i; k++)
+      {
+         if(x[k] == EMPTY_VALUE) { ok = false; break; }
+         if(x[k] < best) best = x[k];
+      }
+      if(ok) out[i] = best;
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Steigung der Regressionsgerade ueber die letzten period Bars,     |
+//| in Werteinheiten je Bar. Die x-Achse ist 0..period-1, der Nenner  |
+//| damit konstant -- dieselbe Formel wie indicators.linreg_slope:    |
+//|                                                                   |
+//|   slope = sum((x_i - x_bar) * y_i) / sum((x_i - x_bar)^2)         |
+//|                                                                   |
+//| Der Term mit y_bar faellt weg, weil sum(x_i - x_bar) = 0. Python  |
+//| rechnet ihn aus; das Ergebnis ist dasselbe, aber die              |
+//| Rundungsreihenfolge kann sich um die letzten Bits unterscheiden.  |
+//| Deshalb wird hier wie dort mit (y_i - y_bar) gerechnet.           |
+//+------------------------------------------------------------------+
+void RLLinregSlope(const double &x[], int n, int period, double &out[])
+{
+   ArrayResize(out, n);
+   for(int i = 0; i < n; i++) out[i] = EMPTY_VALUE;
+   if(period < 2 || n < period) return;
+   double x_bar = (period - 1) / 2.0;
+   double nenner = 0.0;
+   for(int k = 0; k < period; k++)
+   {
+      double dx = k - x_bar;
+      nenner += dx * dx;
+   }
+   if(nenner <= 0.0) return;
+   for(int i = period - 1; i < n; i++)
+   {
+      bool ok = true;
+      double y_bar = 0.0;
+      for(int k = i - period + 1; k <= i; k++)
+      {
+         if(x[k] == EMPTY_VALUE) { ok = false; break; }
+         y_bar += x[k];
+      }
+      if(!ok) continue;
+      y_bar /= period;
+      double zaehler = 0.0;
+      for(int k = 0; k < period; k++)
+         zaehler += (k - x_bar) * (x[i - period + 1 + k] - y_bar);
+      out[i] = zaehler / nenner;
+   }
+}
+
 struct RLPeriods
 {
    int atr, rsi, macd_fast, macd_slow, macd_signal, bollinger, sma_dist, volume_z;
+   // Zweiter Merkmalssatz. Werden nur gelesen, wenn RL_FEATURE_COUNT > 10.
+   int ret_mid, ret_long, trend_slope, vol_short, vol_long, atr_regime, range_pos;
 };
 
 void RLDefaultPeriods(RLPeriods &p)
@@ -236,13 +338,19 @@ void RLDefaultPeriods(RLPeriods &p)
    p.atr = 14; p.rsi = 14;
    p.macd_fast = 12; p.macd_slow = 26; p.macd_signal = 9;
    p.bollinger = 20; p.sma_dist = 50; p.volume_z = 96;
+   p.ret_mid = 24; p.ret_long = 168; p.trend_slope = 24;
+   p.vol_short = 12; p.vol_long = 168; p.atr_regime = 336; p.range_pos = 168;
 }
 
 //+------------------------------------------------------------------+
-//| Die zehn Features in genau der Reihenfolge von FEATURE_ORDER:      |
+//| Die Features in genau der Reihenfolge von FEATURE_ORDER:           |
 //|  0 log_return      1 atr_range       2 atr_body    3 atr_close_dist|
 //|  4 rsi_centered    5 macd_atr        6 macd_hist_atr               |
 //|  7 bb_width        8 volume_z        9 atr_rel                     |
+//| Zweiter Satz, nur bei RL_FEATURE_COUNT >= 20:                      |
+//| 10 ret_mid        11 ret_long       12 trend_slope  13 vol_ratio   |
+//| 14 atr_regime     15 range_pos      16 hour_sin     17 hour_cos    |
+//| 18 dow_sin        19 dow_cos                                       |
 //|                                                                   |
 //| Erwartet Reihen mit Index 0 = aelteste Bar. Schreibt nach          |
 //| feat[bar * RL_FEATURE_COUNT + k]. Rueckgabe: erster Bar-Index, ab  |
@@ -250,7 +358,7 @@ void RLDefaultPeriods(RLPeriods &p)
 //+------------------------------------------------------------------+
 int RLComputeFeatures(const double &open[], const double &high[],
                       const double &low[], const double &close[],
-                      const double &volume[], int n,
+                      const double &volume[], const datetime &times[], int n,
                       const RLPeriods &p, double &feat[])
 {
    ArrayResize(feat, n * RL_FEATURE_COUNT);
@@ -291,6 +399,105 @@ int RLComputeFeatures(const double &open[], const double &high[],
                     : (2.0 * RL_BOLLINGER_STD * bbs[i]) / bbm[i];
       feat[b + 8] = volz[i];
       feat[b + 9] = (close[i] > 0.0) ? a / close[i] : EMPTY_VALUE;
+   }
+
+   // ------------------------------------------------- zweiter Merkmalssatz
+   // Nur rechnen, wenn die exportierte Policy sie auch erwartet. Ein Export
+   // mit zehn Features darf hier nicht ueber den Rand des Arrays schreiben.
+   if(RL_FEATURE_COUNT >= 20)
+   {
+      // Log-Kurse und Einbar-Log-Returns, Basis fuer Returns und Volatilitaet.
+      double logc[], lr[];
+      ArrayResize(logc, n);
+      ArrayResize(lr, n);
+      for(int i = 0; i < n; i++)
+      {
+         logc[i] = (close[i] > 0.0) ? MathLog(close[i]) : EMPTY_VALUE;
+         lr[i] = EMPTY_VALUE;
+      }
+      for(int i = 1; i < n; i++)
+         if(logc[i] != EMPTY_VALUE && logc[i - 1] != EMPTY_VALUE)
+            lr[i] = logc[i] - logc[i - 1];
+
+      double vol_mid[], vol_long_r[], vol_kurz[], vol_lang[];
+      RLRollingStd(lr, n, p.ret_mid, vol_mid);
+      RLRollingStd(lr, n, p.ret_long, vol_long_r);
+      RLRollingStd(lr, n, p.vol_short, vol_kurz);
+      RLRollingStd(lr, n, p.vol_long, vol_lang);
+
+      double slope[], atr_sma[], hoch[], tief[];
+      RLLinregSlope(close, n, p.trend_slope, slope);
+      RLSma(atr, n, p.atr_regime, atr_sma);
+      RLRollingMax(high, n, p.range_pos, hoch);
+      RLRollingMin(low, n, p.range_pos, tief);
+
+      for(int i = 1; i < n; i++)
+      {
+         double a2 = atr[i];
+         if(a2 == EMPTY_VALUE || a2 <= 0.0) continue;
+         int b = i * RL_FEATURE_COUNT;
+
+         // 10 ret_mid, 11 ret_long: Mehrbar-Return, geteilt durch die
+         // Volatilitaet derselben Laenge. sqrt(period) skaliert die
+         // Einbar-Streuung auf die Fensterlaenge, wie in features.py.
+         feat[b + 10] = EMPTY_VALUE;
+         if(i >= p.ret_mid && logc[i] != EMPTY_VALUE
+            && logc[i - p.ret_mid] != EMPTY_VALUE && vol_mid[i] != EMPTY_VALUE)
+         {
+            double vv = vol_mid[i] * MathSqrt((double)p.ret_mid);
+            if(vv > 0.0) feat[b + 10] = (logc[i] - logc[i - p.ret_mid]) / vv;
+         }
+         feat[b + 11] = EMPTY_VALUE;
+         if(i >= p.ret_long && logc[i] != EMPTY_VALUE
+            && logc[i - p.ret_long] != EMPTY_VALUE && vol_long_r[i] != EMPTY_VALUE)
+         {
+            double vv = vol_long_r[i] * MathSqrt((double)p.ret_long);
+            if(vv > 0.0) feat[b + 11] = (logc[i] - logc[i - p.ret_long]) / vv;
+         }
+
+         // 12 trend_slope: Steigung in ATR je Bar.
+         feat[b + 12] = (slope[i] == EMPTY_VALUE) ? EMPTY_VALUE : slope[i] / a2;
+
+         // 13 vol_ratio: kurze gegen lange realisierte Volatilitaet, logarithmiert.
+         feat[b + 13] = EMPTY_VALUE;
+         if(vol_kurz[i] != EMPTY_VALUE && vol_lang[i] != EMPTY_VALUE
+            && vol_lang[i] > 0.0)
+         {
+            double verh = vol_kurz[i] / vol_lang[i];
+            if(verh > 0.0) feat[b + 13] = MathLog(verh);
+         }
+
+         // 14 atr_regime: ATR gegen sein eigenes gleitendes Mittel.
+         feat[b + 14] = EMPTY_VALUE;
+         if(atr_sma[i] != EMPTY_VALUE && atr_sma[i] > 0.0)
+         {
+            double verh = a2 / atr_sma[i];
+            if(verh > 0.0) feat[b + 14] = MathLog(verh);
+         }
+
+         // 15 range_pos: Lage des Schlusskurses in der Spanne, zentriert.
+         // Bei Spanne 0 steht in Python 0.0, nicht NaN -- hier genauso.
+         feat[b + 15] = EMPTY_VALUE;
+         if(hoch[i] != EMPTY_VALUE && tief[i] != EMPTY_VALUE)
+         {
+            double spanne = hoch[i] - tief[i];
+            feat[b + 15] = (spanne > 0.0)
+                           ? (close[i] - tief[i]) / spanne - 0.5 : 0.0;
+         }
+
+         // 16-19 Tageszeit und Wochentag als Sinus/Kosinus-Paar.
+         // MQL5 zaehlt day_of_week ab Sonntag, pandas' dayofweek ab Montag:
+         // (dow + 6) % 7 rechnet um. Ohne diese Zeile waere das Feature um
+         // einen Tag verschoben und die Paritaet unbemerkt verletzt.
+         MqlDateTime st;
+         TimeToStruct(times[i], st);
+         double stunde = st.hour + st.min / 60.0;
+         double tag = (double)((st.day_of_week + 6) % 7);
+         feat[b + 16] = MathSin(2.0 * M_PI * stunde / 24.0);
+         feat[b + 17] = MathCos(2.0 * M_PI * stunde / 24.0);
+         feat[b + 18] = MathSin(2.0 * M_PI * tag / 7.0);
+         feat[b + 19] = MathCos(2.0 * M_PI * tag / 7.0);
+      }
    }
 
    // Warmup: erster Bar, ab dem jedes Feature gesetzt ist.

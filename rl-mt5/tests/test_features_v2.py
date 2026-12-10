@@ -154,16 +154,31 @@ def test_warmup_deckt_die_neuen_fenster_ab():
         )
 
 
-def test_neue_features_sind_als_nicht_portabel_markiert():
-    """Der Export muss sie ablehnen, solange MQL5 sie nicht kennt."""
+def test_neue_features_sind_portabel():
+    """Seit dem MQL5-Umbau kennt RLFeatures.mqh alle zwanzig Features.
+
+    Vorher sperrte dieser Test den Export: der zweite Satz existierte nur
+    in Python, und der EA haette andere Zahlen in dieselbe Policy geschoben.
+    Jetzt ist die Paritaet nachgewiesen (tests/test_mql5_compiled.py,
+    tests/test_mql5_parity.py), also muss der Export sie annehmen.
+    """
     from rlmt5.export_onnx import MQL5_SUPPORTED_FEATURES, assert_features_portable
     for spalte in V2_SPALTEN:
-        assert spalte not in MQL5_SUPPORTED_FEATURES
-    with pytest.raises(ValueError, match="RLFeatures.mqh"):
-        assert_features_portable(active_features(_cfg().features.set))
+        assert spalte in MQL5_SUPPORTED_FEATURES, (
+            f"{spalte} fehlt in MQL5_SUPPORTED_FEATURES"
+        )
+    assert_features_portable(active_features(_cfg().features.set))
     # Der erste Satz bleibt portabel.
     basis = Config.load()
     assert_features_portable(active_features(basis.features.set))
+
+
+def test_der_export_sperrt_ein_feature_das_mql5_nicht_kennt():
+    """Die Sperre selbst muss weiter greifen, sonst merkt es keiner."""
+    from rlmt5.export_onnx import assert_features_portable
+
+    with pytest.raises(ValueError, match="RLFeatures.mqh"):
+        assert_features_portable(["log_return", "erfundenes_feature"])
 
 
 # ---------------------------------------------------------------------------

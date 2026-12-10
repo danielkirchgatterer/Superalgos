@@ -23,10 +23,14 @@ int main() {
   if (!(std::cin >> n >> window)) return 2;
 
   MqlArray<double> o, h, l, c, v;
+  MqlArray<datetime> t;
   ArrayResize(o, n); ArrayResize(h, n); ArrayResize(l, n); ArrayResize(c, n);
-  ArrayResize(v, n);
+  ArrayResize(v, n); ArrayResize(t, n);
+  // Je Bar sechs Zahlen: open high low close volume zeit(Epoch-Sekunden).
   for (int i = 0; i < n; ++i) {
-    if (!(std::cin >> o[i] >> h[i] >> l[i] >> c[i] >> v[i])) return 3;
+    long long sek = 0;
+    if (!(std::cin >> o[i] >> h[i] >> l[i] >> c[i] >> v[i] >> sek)) return 3;
+    t[i] = (datetime)sek;
   }
 
   RLPeriods p;
@@ -38,9 +42,16 @@ int main() {
   p.bollinger = RL_PERIOD_BOLLINGER;
   p.sma_dist = RL_PERIOD_SMA_DIST;
   p.volume_z = RL_PERIOD_VOLUME_Z;
+  p.ret_mid = RL_PERIOD_RET_MID;
+  p.ret_long = RL_PERIOD_RET_LONG;
+  p.trend_slope = RL_PERIOD_TREND_SLOPE;
+  p.vol_short = RL_PERIOD_VOL_SHORT;
+  p.vol_long = RL_PERIOD_VOL_LONG;
+  p.atr_regime = RL_PERIOD_ATR_REGIME;
+  p.range_pos = RL_PERIOD_RANGE_POS;
 
   MqlArray<double> feat;
-  int warm = RLComputeFeatures(o, h, l, c, v, n, p, feat);
+  int warm = RLComputeFeatures(o, h, l, c, v, t, n, p, feat);
 
   std::cout << warm << "\n";
   std::cout << std::setprecision(17);

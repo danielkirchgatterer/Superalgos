@@ -33,14 +33,14 @@ REGELN: list[tuple[str, str, str]] = [
     ("include entfernt", r'^#include\s+"RLScaler\.mqh"\s*$',
      '// (RLScaler.mqh wird vom Harness eingebunden)'),
     # Parameter: const double &x[]  ->  const MqlArray<double>& x
-    ("const-Array-Parameter", r"const\s+(double|float|int)\s*&\s*(\w+)\s*\[\s*\]",
+    ("const-Array-Parameter", r"const\s+(double|float|int|datetime)\s*&\s*(\w+)\s*\[\s*\]",
      r"const MqlArray<\1>& \2"),
     # Parameter: double &x[]  ->  MqlArray<double>& x
-    ("Array-Parameter", r"(?<!const\s)\b(double|float|int)\s*&\s*(\w+)\s*\[\s*\]",
+    ("Array-Parameter", r"(?<!const\s)\b(double|float|int|datetime)\s*&\s*(\w+)\s*\[\s*\]",
      r"MqlArray<\1>& \2"),
     # Lokale dynamische Arrays: double tr[];  ->  MqlArray<double> tr;
     ("lokales dynamisches Array",
-     r"^(\s*)(double|float|int)\s+((?:\w+\s*\[\s*\]\s*,\s*)*\w+\s*\[\s*\]\s*);",
+     r"^(\s*)(double|float|int|datetime)\s+((?:\w+\s*\[\s*\]\s*,\s*)*\w+\s*\[\s*\]\s*);",
      None),  # Sonderbehandlung unten
     # Konstanten-Arrays aus RLScaler.mqh: const double X[N] = {...};
     ("Konstanten-Array", r"^const\s+(double|string)\s+(\w+)\s*\[\s*\w+\s*\]\s*=\s*\{",
@@ -50,7 +50,7 @@ REGELN: list[tuple[str, str, str]] = [
 
 def _lokale_arrays(zeile: str) -> tuple[str, int]:
     """``double a[], b[];`` -> ``MqlArray<double> a; MqlArray<double> b;``"""
-    m = re.match(r"^(\s*)(double|float|int)\s+(.+);\s*$", zeile)
+    m = re.match(r"^(\s*)(double|float|int|datetime)\s+(.+);\s*$", zeile)
     if not m:
         return zeile, 0
     einrueck, typ, rest = m.groups()

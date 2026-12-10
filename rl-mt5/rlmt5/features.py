@@ -367,6 +367,14 @@ class FeatureScaler:
 #define RL_BOLLINGER_STD       {resolved.bollinger_std:.10g}
 #define RL_PERIOD_SMA_DIST     {resolved.sma_dist}
 #define RL_PERIOD_VOLUME_Z     {resolved.volume_z}
+// Zweiter Merkmalssatz. Werden nur gelesen, wenn RL_FEATURE_COUNT >= 20.
+#define RL_PERIOD_RET_MID      {resolved.ret_mid}
+#define RL_PERIOD_RET_LONG     {resolved.ret_long}
+#define RL_PERIOD_TREND_SLOPE  {resolved.trend_slope}
+#define RL_PERIOD_VOL_SHORT    {resolved.vol_short}
+#define RL_PERIOD_VOL_LONG     {resolved.vol_long}
+#define RL_PERIOD_ATR_REGIME   {resolved.atr_regime}
+#define RL_PERIOD_RANGE_POS    {resolved.range_pos}
 #define RL_WARMUP_BARS         {resolved.warmup_bars}
 #define RL_WINDOW              {window if window is not None else resolved.window}
 

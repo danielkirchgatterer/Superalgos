@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from rlmt5 import indicators as ind
@@ -130,32 +131,64 @@ def _periods(cfg):
     return {"atr": f.atr, "rsi": f.rsi, "macd_fast": f.macd_fast,
             "macd_slow": f.macd_slow, "macd_signal": f.macd_signal,
             "bollinger": f.bollinger, "bollinger_std": f.bollinger_std,
-            "sma_dist": f.sma_dist, "volume_z": f.volume_z}
+            "sma_dist": f.sma_dist, "volume_z": f.volume_z,
+            "ret_mid": f.ret_mid, "ret_long": f.ret_long,
+            "trend_slope": f.trend_slope, "vol_short": f.vol_short,
+            "vol_long": f.vol_long, "atr_regime": f.atr_regime,
+            "range_pos": f.range_pos}
 
 
+V2_SCHALTER = {
+    "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
+    "atr_regime": True, "range_position": True, "time_of_day": True,
+    "day_of_week": True,
+}
+
+
+def _epoch_sekunden(df):
+    """Zeitstempel als Epoch-Sekunden, wie MQL5 sie in rates[].time hat."""
+    idx = pd.DatetimeIndex(df.index)
+    if idx.tz is None:
+        idx = idx.tz_localize("UTC")
+    return np.asarray(idx.tz_convert("UTC").tz_localize(None),
+                      dtype="datetime64[s]").astype("int64")
+
+
+@pytest.mark.parametrize("satz", ["v1", "v1+v2"])
 @pytest.mark.parametrize("tf", ["M15", "H1", "H4"])
-def test_feature_matrix_matches_python(synthetic_h1, tf):
-    """Jedes der zehn Features, auf jeder Bar nach dem Warmup."""
-    cfg = Config.load().with_overrides({"timeframe": tf})
+def test_feature_matrix_matches_python(synthetic_h1, tf, satz):
+    """Jedes Feature, auf jeder Bar nach dem Warmup -- beide Saetze.
+
+    Der zweite Satz traegt den positiven Befund aus docs/RESULTS.md; ohne
+    ihn hier waere nur der Teil geprueft, der allein nicht traegt.
+    """
+    aenderung = {"timeframe": tf}
+    if satz == "v1+v2":
+        aenderung["features"] = {"set": dict(V2_SCHALTER)}
+    cfg = Config.load().with_overrides(aenderung)
     o, h, l, c, v = (synthetic_h1[k].to_numpy(float)
                      for k in ("open", "high", "low", "close", "volume"))
 
-    got = mq.compute_features(o, h, l, c, v, _periods(cfg))
+    n_feat = len(cfg.resolved.features.active)
+    got = mq.compute_features(o, h, l, c, v, _periods(cfg),
+                              times=_epoch_sekunden(synthetic_h1),
+                              n_features=n_feat)
     want = compute_features(synthetic_h1, cfg.resolved.features, cfg.features.set)
 
-    assert list(want.columns) == list(FEATURE_ORDER), (
+    erwartet = list(FEATURE_ORDER[:n_feat])
+    assert list(want.columns) == erwartet, (
         "Reihenfolge weicht ab. Geprueft wird gegen MQL5_FEATURE_ORDER: die "
-        "Features, die RLFeatures.mqh kennt. Ist ein Feature des zweiten "
-        "Satzes aktiv, ist der Export ohnehin gesperrt."
+        f"Features, die RLFeatures.mqh kennt ({n_feat} aktiv)."
     )
     warm = cfg.resolved.features.warmup_bars
     w = want.to_numpy(float)
 
     fehler = []
-    for k, name in enumerate(FEATURE_ORDER):
+    for k, name in enumerate(erwartet):
         a, b = got[warm:, k], w[warm:, k]
         m = ~np.isnan(b)
         if not m.any():
+            fehler.append(f"{name}: Python liefert nirgends einen Wert")
             continue
         if np.any(np.isnan(a[m])):
             fehler.append(f"{name}: NaN im MQL5-Pfad, wo Python einen Wert hat")

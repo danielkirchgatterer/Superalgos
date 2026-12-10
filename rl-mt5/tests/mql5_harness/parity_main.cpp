@@ -25,6 +25,23 @@ static std::vector<std::string> split(const std::string& s, char sep) {
   return out;
 }
 
+// "2025.03.21 02:00" in Epoch-Sekunden UTC. Bewusst ohne timegm: das haengt
+// an der Zeitzonen-Datenbank des Systems, MQL5 nicht. Reine Tagesarithmetik,
+// damit die Zahl auf jedem Rechner dieselbe ist.
+static datetime parse_mt5_time(const std::string& s) {
+  int jahr = 0, mon = 0, tag = 0, std_ = 0, min_ = 0;
+  if (std::sscanf(s.c_str(), "%d.%d.%d %d:%d", &jahr, &mon, &tag, &std_, &min_) < 5)
+    return 0;
+  // Tage seien seit 1970-01-01 gezaehlt (Howard Hinnants days_from_civil).
+  int y = jahr - (mon <= 2 ? 1 : 0);
+  int era = (y >= 0 ? y : y - 399) / 400;
+  unsigned yoe = (unsigned)(y - era * 400);
+  unsigned doy = (unsigned)((153 * (mon + (mon > 2 ? -3 : 9)) + 2) / 5 + tag - 1);
+  unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  long long tage = (long long)era * 146097 + (long long)doe - 719468;
+  return (datetime)(tage * 86400 + (long long)std_ * 3600 + (long long)min_ * 60);
+}
+
 int main(int argc, char** argv) {
   if (argc < 3) {
     std::fprintf(stderr, "Aufruf: parity <bars.csv> <expect.csv> [toleranz]\n");
@@ -38,13 +55,15 @@ int main(int argc, char** argv) {
   std::getline(fb, line);                 // Kopfzeile
 
   MqlArray<double> o, h, l, c, v;
+  MqlArray<datetime> t;
   int n = 0;
   while (std::getline(fb, line)) {
     if (line.size() < 5) continue;
     auto f = split(line, ';');
     if (f.size() < 6) continue;
     ArrayResize(o, n + 1); ArrayResize(h, n + 1); ArrayResize(l, n + 1);
-    ArrayResize(c, n + 1); ArrayResize(v, n + 1);
+    ArrayResize(c, n + 1); ArrayResize(v, n + 1); ArrayResize(t, n + 1);
+    t[n] = parse_mt5_time(f[0]);
     o[n] = std::atof(f[1].c_str());
     h[n] = std::atof(f[2].c_str());
     l[n] = std::atof(f[3].c_str());
@@ -62,9 +81,16 @@ int main(int argc, char** argv) {
   p.bollinger = RL_PERIOD_BOLLINGER;
   p.sma_dist = RL_PERIOD_SMA_DIST;
   p.volume_z = RL_PERIOD_VOLUME_Z;
+  p.ret_mid = RL_PERIOD_RET_MID;
+  p.ret_long = RL_PERIOD_RET_LONG;
+  p.trend_slope = RL_PERIOD_TREND_SLOPE;
+  p.vol_short = RL_PERIOD_VOL_SHORT;
+  p.vol_long = RL_PERIOD_VOL_LONG;
+  p.atr_regime = RL_PERIOD_ATR_REGIME;
+  p.range_pos = RL_PERIOD_RANGE_POS;
 
   MqlArray<double> feat;
-  int warm = RLComputeFeatures(o, h, l, c, v, n, p, feat);
+  int warm = RLComputeFeatures(o, h, l, c, v, t, n, p, feat);
 
   std::ifstream fe(argv[2]);
   if (!fe) { std::fprintf(stderr, "expect.csv nicht lesbar\n"); return 4; }
