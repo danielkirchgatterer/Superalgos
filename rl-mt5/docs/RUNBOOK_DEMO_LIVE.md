@@ -18,16 +18,54 @@ Alle Punkte muessen erfuellt sein. Ein nicht erfuellter Punkt ist kein
 | 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/09_multi_tf.py`, Abschnitt Overfitting | **nicht erfuellt** (0.000 bei 15 Varianten; Latte +3.56, gemessen -0.02) |
 | 0.5 | Vorteil haelt bei doppeltem Spread | `scripts/08_spread_sensitivity.py` | **nicht erfuellt**; der Null-Kosten-Lauf zeigt zudem, dass auch ohne Kosten nur Muenzwurf gegen Buy-and-Hold herauskommt (11 bis 12 von 24) |
 | 0.6 | Leakage-Audit ohne Befund der Stufe "fehler" | `scripts/06_leakage_audit.py` | erfuellt zum Zeitpunkt des letzten Laufs |
-| 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt |
+| 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt, auch mit allen zwanzig Features: 500 Beobachtungen, 0 ausser Toleranz, max. 2,35e-07 |
 | 0.8 | Paritaet Ebene 3 (MetaEditor, Strategy Tester) gruen | `mql5/RLParityTest.mq5` | **offen** |
 | 0.9 | Walk-Forward auf Broker-Bars wiederholt, nicht nur auf Binance-Daten | `scripts/01_fetch_data.py --source mt5` | **offen** |
 | 0.10 | Gesperrter OOS-Block genau einmal gemessen, danach wieder gesperrt | `walkforward.final_oos.locked` | offen |
+| 0.11 | Zeitversatz des Brokers fuer die vier Zeitfeatures bestimmt und im EA gesetzt | `InpServerUtcOffsetHours`, Protokollzeile "Zeitfeatures: Versatz" | **offen**, siehe unten |
+| 0.12 | Modell und Export stammen aus demselben Merkmalssatz | `manifest.n_features` gegen `--features` des Trainings | erfuellt (20 Features, Export bricht sonst ab) |
+| 0.13 | Das Modell, das freigegeben wird, ist dasselbe, mit dem der Vorteil gemessen wurde | Fingerprint im Manifest gegen den Bericht, der 0.2 belegt | **nicht erfuellt**, siehe unten |
 
-Stand heute sind 0.2, 0.4 und 0.5 nicht erfuellt, und 0.8 bis 0.10 sind
-offen. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24 Folds und
-drei Reward-Varianten schlaegt der Agent Buy-and-Hold in 3 bis 5 von 24
-Faellen, ueber fuenf Timeframes in 0 von 15 Kombinationen. Der
-Null-Kosten-Lauf zeigt, dass auch ohne jede Transaktionskosten nur
+### Zu 0.11: der Zeitversatz
+
+`hour_sin/cos` und `dow_sin/cos` lesen die Oeffnungszeit der Bar. Trainiert
+wurde auf UTC, der Broker liefert Serverzeit -- bei Tickmill UTC+2 oder
+UTC+3. Der EA rechnet das um (`InpTimeFeaturesUtc`, Standard `true`) und
+misst den Versatz selbst. **Im Strategy Tester kann die Messung 0 ergeben**,
+weil `TimeGMT()` dort modelliert ist; der EA schreibt dann eine Warnung ins
+Protokoll.
+
+Vor einem Testerlauf ist darum `InpServerUtcOffsetHours` von Hand zu setzen,
+und die Protokollzeile "Zeitfeatures: Versatz Server->UTC" ist zu pruefen.
+Ein Lauf, der diese Zeile mit 0 zeigt, waehrend der Broker nicht auf UTC
+liegt, hat auf vier von zwanzig Features mit verschobenen Werten gerechnet
+und ist als Nachweis nicht verwendbar.
+
+### Zu 0.13: der Vorteil steckt nicht im exportierten Modell
+
+Das ist der wichtigste offene Punkt, und er ist leicht zu uebersehen.
+
+Der positive Befund (`docs/RESULTS.md`, Median-Sharpe +1,45 ueber 24 Folds)
+stammt von einer **ueberwachten Messlatte** -- einem Gradient-Boosting-
+Klassifikator aus `scripts/11_supervised_baseline.py`. Der EA laedt dagegen
+eine **PPO-Policy als ONNX**. Das sind zwei verschiedene Modelle.
+
+PPO erreicht mit demselben Kostenprofil und derselben Mindesthaltedauer
+einen Median-Sharpe von +1,02 gegen Buy-and-Hold +1,01, bei 5 von 12 Folds
+besser als Buy-and-Hold. Das ist ein Gleichstand, kein Vorteil.
+
+Solange das so ist, gibt es nichts freizugeben: der Export traegt den
+Vorteil nicht, und das Modell, das ihn traegt, ist nicht exportierbar
+(`export_policy` erwartet eine SB3-Policy). Zwei Wege, keiner gegangen:
+den Klassifikator selbst nach ONNX bringen, oder PPO so weit treiben, dass
+er die Messlatte erreicht.
+
+Stand heute sind 0.2, 0.4, 0.5, 0.11 und 0.13 nicht erfuellt, und 0.8 bis
+0.10 sind offen. 0.2 ist der Punkt, an dem es entschieden wird: ueber 24
+Folds und drei Reward-Varianten mit dem festen Kostenmodell schlaegt PPO
+Buy-and-Hold in 3 bis 5 von 24 Faellen, ueber fuenf Timeframes in 0 von 15
+Kombinationen; mit dem relativen Kostenmodell und Mindesthaltedauer in 5 von
+12. Der Null-Kosten-Lauf zeigt, dass auch ohne jede Transaktionskosten nur
 Muenzwurf herauskommt.
 
 **Stufe 1 ist nicht freigegeben.** Der Rest dieses Dokuments beschreibt, was
