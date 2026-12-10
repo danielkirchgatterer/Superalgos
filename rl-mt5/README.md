@@ -48,7 +48,10 @@ python scripts/02_inspect_features.py --timeframe H1 D1
 python scripts/03_backtest_benchmarks.py --timeframe H1 --profile tickmill ftmo
 
 # 4) Trainieren (OOS bleibt gesperrt), mehrere Seeds
+#    --features {v1,v2,beide}: v1 = die zehn Standardindikatoren,
+#    beide = alle zwanzig. Derselbe Schalter in 05, 06, 07 und 11.
 python scripts/04_train.py --timeframe H1 --reward penalized --seeds 42 1337 2024
+python scripts/04_train.py --timeframe H1 --features beide --profile tickmill_relativ
 
 # 5) Rollierender Walk-Forward: 24 Folds, Benchmarks je Fold
 python scripts/05_walkforward.py --timeframe H1 --reward pnl diff_sharpe penalized
@@ -57,7 +60,9 @@ python scripts/05_walkforward.py --timeframe H1 --reward pnl diff_sharpe penaliz
 python scripts/06_leakage_audit.py --timeframe M15 M30 H1 H4 D1
 
 # 7) Policy als ONNX exportieren, mit Manifest und Paritaetsvorlage
-python scripts/07_export_onnx.py --timeframe H1 --reward penalized
+#    --features muss dasselbe sein wie im Training, sonst bricht der Export
+#    mit der Portabilitaetspruefung ab.
+python scripts/07_export_onnx.py --timeframe H1 --reward penalized --features beide
 
 # 8) Kosten-Sensitivitaet: haelt der Vorteil bei doppeltem Spread?
 #    Trainiert nicht neu, misst die gewaehlten Modelle mit hoeheren Kosten.
