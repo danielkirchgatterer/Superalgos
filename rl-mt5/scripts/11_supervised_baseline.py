@@ -163,6 +163,11 @@ def main() -> int:
                 m = evaluate_classifier(res, test, cfg, threshold=t)
                 je_schwelle[t].append({
                     "fold": fold.number, "sharpe": m.sharpe,
+                    # Testfenster als Zeitstempel, damit ein Vergleich mit
+                    # dem PPO-Bericht nicht auf Fold-Nummern angewiesen ist:
+                    # unterschiedlicher Purge verschiebt die Nummern.
+                    "test_start": str(voll.index[fold.test.start]),
+                    "test_end": str(voll.index[fold.test.end - 1]),
                     "test_bars": fold.test.end - fold.test.start,
                     "net_return": m.net_return, "n_trades": m.n_trades,
                     "avg_holding_bars": m.avg_holding_bars,
