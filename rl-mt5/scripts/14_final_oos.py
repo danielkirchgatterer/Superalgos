@@ -34,6 +34,7 @@ import json
 import logging
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -41,6 +42,31 @@ for _var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+# Versionierter Zaehler der Verwendungen des gesperrten Blocks. Liegt NICHT
+# unter artifacts/, damit er einen frischen Klon ueberlebt; enthaelt nur
+# Kennzahlen, keine Kursdaten.
+LEDGER = ROOT / "oos_usage.json"
+
+
+def _ledger_lesen() -> list[dict]:
+    if not LEDGER.exists():
+        return []
+    try:
+        inhalt = json.loads(LEDGER.read_text())
+    except json.JSONDecodeError:
+        # Ein unlesbarer Zaehler darf die Sperre nicht oeffnen.
+        return [{"timestamp": "?", "variant": f"{LEDGER.name} unlesbar"}]
+    if isinstance(inhalt, dict):
+        inhalt = [inhalt]
+    return [e for e in inhalt if isinstance(e, dict)]
+
+
+def _ledger_schreiben(eintrag: dict) -> None:
+    bisher = _ledger_lesen()
+    bisher.append(eintrag)
+    LEDGER.write_text(json.dumps(bisher, indent=2) + "\n")
+
 
 import numpy as np
 
@@ -134,6 +160,12 @@ def main() -> int:
 
     log = ExperimentLog(ROOT / cfg.run.artifacts_dir / "experiments.jsonl")
     frueher = [e for e in log.entries(kind="oos")]
+    # Das Experiment-Protokoll liegt unter artifacts/ und ist nicht versioniert.
+    # In einem frischen Klon stuende es leer da, und der verbrauchte Block saehe
+    # unbenutzt aus -- genau der Fehler, den die Sperre verhindern soll. Darum
+    # zusaetzlich ein versionierter Zaehler. Die Sperre greift, wenn EINER der
+    # beiden eine Verwendung kennt.
+    ledger_verwendungen = _ledger_lesen()
 
     print("=" * 100)
     print("GESPERRTER OUT-OF-SAMPLE-BLOCK")
@@ -152,16 +184,19 @@ def main() -> int:
     se = (cfg.resolved.bars_per_year / (oos.end - oos.start)) ** 0.5
     print(f"  Standardfehler       +-{se:.2f} auf der annualisierten Sharpe "
           f"({oos.end - oos.start:,} Bars)")
-    print(f"  Fruehere Verwendungen {len(frueher)}")
+    print(f"  Fruehere Verwendungen {len(frueher)} im Protokoll, "
+          f"{len(ledger_verwendungen)} in {LEDGER.name}")
     for e in frueher:
-        print(f"     {e.timestamp}  {e.note}")
+        print(f"     Protokoll  {e.timestamp}  {e.note}")
+    for v in ledger_verwendungen:
+        print(f"     {LEDGER.name:9s}  {v.get('timestamp')}  {v.get('variant')}")
 
     if args.dry_run or not args.unlock:
         print("\nNichts gemessen. --unlock setzen, um den Block zu verwenden.")
         print("Vorher lesen, was oben unter 'WARUM ER EINMAL VERWENDBAR IST' steht.")
         return 0
 
-    if frueher and not args.force:
+    if (frueher or ledger_verwendungen) and not args.force:
         print("\nABBRUCH: der Block wurde schon verwendet. Eine zweite Messung")
         print("macht ihn zu einem zweiten Entwicklungsfenster. Mit --force")
         print("trotzdem, dann steht die Warnung im Bericht.")
@@ -353,10 +388,22 @@ def main() -> int:
                           "n_trades_mean": rnd.mean("n_trades")},
         "risk_limits_applied": False,
         "beats_buy_and_hold": bool(besser),
-        "second_use": bool(frueher),
+        "second_use": bool(frueher or ledger_verwendungen),
     })
     bericht.write_text(json.dumps(frueherer_inhalt, indent=2))
+    _ledger_schreiben({
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "variant": beschreibung,
+        "oos_start": str(df.index[oos.start]),
+        "oos_end": str(df.index[oos.end - 1]),
+        "oos_bars": oos.end - oos.start,
+        "agent_sharpe": round(float(m.sharpe), 4),
+        "bh_sharpe": round(float(bh.sharpe), 4),
+        "standard_error": round(float(se), 4),
+        "second_use": bool(frueher or ledger_verwendungen),
+    })
     print(f"\nProtokolliert als kind='oos'. Bericht: {bericht}")
+    print(f"Versionierter Zaehler: {LEDGER}")
     print("Dieser Block ist jetzt verbraucht. Jede weitere Messung darauf ist")
     print("eine Entwicklungsmessung und als solche zu berichten.")
     return 0

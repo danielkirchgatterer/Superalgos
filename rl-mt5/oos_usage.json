@@ -1,0 +1,14 @@
+[
+  {
+    "timestamp": "2026-12-10T04:07:28Z",
+    "variant": "oos|4691bdc0569d|H1|ppo|beide|reward=pnl|mh6|steps60000",
+    "oos_start": "2025-07-19 23:00:00+00:00",
+    "oos_end": "2026-12-08 23:00:00+00:00",
+    "oos_bars": 12169,
+    "agent_sharpe": -1.434,
+    "bh_sharpe": -1.2903,
+    "standard_error": 0.8484,
+    "second_use": false,
+    "note": "Nachgetragen aus artifacts/reports/final_oos.json, weil der Zaehler erst nach der Messung eingefuehrt wurde."
+  }
+]

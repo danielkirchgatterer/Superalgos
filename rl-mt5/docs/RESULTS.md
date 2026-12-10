@@ -799,6 +799,16 @@ das nicht, und das stand vor der Messung fest, nicht danach.
 
 Die praktische Aussage braucht keine Signifikanz: **−86,8 % Eigenkapital.**
 
+### Der Zähler ist jetzt versioniert
+
+Die Sperre hing am Experiment-Protokoll, und das liegt unter `artifacts/` und
+ist gitignored. In einem frischen Klon hätte es leer dagestanden: der
+verbrauchte Block hätte als unbenutzt gegolten und wäre ein zweites Mal
+messbar gewesen -- genau der Fehler, den die Sperre verhindern soll. Der
+Zähler steht darum zusätzlich in `oos_usage.json` im Projektwurzelverzeichnis,
+eingecheckt, und `14_final_oos.py` sperrt, wenn **eine** der beiden Quellen
+eine Verwendung kennt. Ein unlesbarer Zähler sperrt ebenfalls.
+
 ### Zwei Dinge zur Buchführung
 
 Der erste Durchlauf stürzte **nach** der Ergebnisausgabe ab, beim Formatieren
