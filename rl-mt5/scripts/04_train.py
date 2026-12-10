@@ -19,7 +19,7 @@ from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import build_dataset, segments_from_report
 from rlmt5.experiment_log import ExperimentEntry, ExperimentLog, overfitting_warning
-from rlmt5.features import FeatureScaler, compute_features
+from rlmt5.features import FeatureScaler, compute_features, feature_set_override
 from rlmt5.splits import development_range, final_oos_range, simple_train_val_split
 from rlmt5.train import train
 
@@ -30,6 +30,10 @@ def main() -> int:
     ap.add_argument("--timeframe", default=None)
     ap.add_argument("--reward", default=None, choices=["pnl", "diff_sharpe", "penalized"])
     ap.add_argument("--profile", default=None)
+    ap.add_argument("--features", choices=["v1", "v2", "beide"], default="v1",
+                    help="Merkmalssatz. beide = alle zwanzig; v2 = nur der "
+                         "zweite Satz (Ablation). Der Export verlangt, dass "
+                         "MQL5 jedes aktive Feature kennt.")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--seeds", type=int, nargs="*", default=None)
     ap.add_argument("--val-fraction", type=float, default=None,
@@ -47,6 +51,9 @@ def main() -> int:
         overrides["reward"] = {"kind": args.reward}
     if args.profile:
         overrides["costs"] = {"profile": args.profile}
+    satz = feature_set_override(args.features)
+    if satz:
+        overrides["features"] = satz
     cfg = Config.load(args.config)
     if overrides:
         cfg = cfg.with_overrides(overrides)

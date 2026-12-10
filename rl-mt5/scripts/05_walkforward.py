@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
+from rlmt5.features import feature_set_override
 from rlmt5.experiment_log import ExperimentEntry, ExperimentLog, overfitting_warning
 from rlmt5.splits import development_range, final_oos_range, walk_forward_folds
 from rlmt5.walkforward import run_walk_forward
@@ -34,6 +35,10 @@ def main() -> int:
     ap.add_argument("--reward", nargs="*", default=None,
                     choices=["pnl", "diff_sharpe", "penalized"])
     ap.add_argument("--profile", default=None)
+    ap.add_argument("--features", choices=["v1", "v2", "beide"], default="v1",
+                    help="Merkmalssatz. beide = alle zwanzig; v2 = nur der "
+                         "zweite Satz (Ablation). Der Export verlangt, dass "
+                         "MQL5 jedes aktive Feature kennt.")
     ap.add_argument("--steps", type=int, default=None,
                     help="Schritte je Fold und Seed (Standard: training.total_timesteps)")
     ap.add_argument("--seeds", type=int, nargs="*", default=None)
@@ -58,6 +63,9 @@ def main() -> int:
         overrides["costs"] = {"profile": args.profile}
     if args.min_holding is not None:
         overrides["env"] = {"limits": {"min_holding": args.min_holding}}
+    satz = feature_set_override(args.features)
+    if satz:
+        overrides["features"] = satz
     if overrides:
         base = base.with_overrides(overrides)
 

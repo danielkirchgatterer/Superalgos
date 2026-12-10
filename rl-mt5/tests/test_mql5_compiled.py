@@ -27,7 +27,8 @@ import pytest
 
 from rlmt5.config import Config
 from rlmt5.export_onnx import MQL5_FEATURE_ORDER as FEATURE_ORDER
-from rlmt5.features import FeatureScaler, compute_features
+from rlmt5.features import (FeatureScaler, compute_features,
+                            feature_set_override)
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS = ROOT / "tests" / "mql5_harness"
@@ -492,11 +493,9 @@ def test_paritaetsexport_erzwingt_den_vorlauf():
 # waere eine Attrappe. Deshalb dieselbe Pruefung wie oben, nur mit allen
 # zwanzig Features eingeschaltet.
 
-V2_SCHALTER = {
-    "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
-    "atr_regime": True, "range_position": True, "time_of_day": True,
-    "day_of_week": True,
-}
+# Aus rlmt5, nicht als Kopie: eine abweichende Kopie wuerde einen anderen
+# Satz pruefen als die Skripte messen.
+V2_SCHALTER = feature_set_override("beide")["set"]
 
 
 def test_mql5_feature_order_matches_python():

@@ -33,7 +33,7 @@ from rlmt5.export_onnx import (
     verify_onnx,
     write_manifest,
 )
-from rlmt5.features import FeatureScaler, compute_features
+from rlmt5.features import FeatureScaler, compute_features, feature_set_override
 from rlmt5.splits import simple_train_val_split
 
 
@@ -54,6 +54,10 @@ def main() -> int:
     ap.add_argument("--timeframe", default=None)
     ap.add_argument("--reward", default=None, choices=["pnl", "diff_sharpe", "penalized"])
     ap.add_argument("--profile", default=None)
+    ap.add_argument("--features", choices=["v1", "v2", "beide"], default="v1",
+                    help="Merkmalssatz. beide = alle zwanzig; v2 = nur der "
+                         "zweite Satz (Ablation). Der Export verlangt, dass "
+                         "MQL5 jedes aktive Feature kennt.")
     ap.add_argument("--model", default=None, help="Pfad zum .zip; sonst wird gesucht")
     ap.add_argument("--name", default=None, help="Basisname der Ausgabedateien")
     args = ap.parse_args()
@@ -68,6 +72,9 @@ def main() -> int:
         over["reward"] = {"kind": args.reward}
     if args.profile:
         over["costs"] = {"profile": args.profile}
+    satz = feature_set_override(args.features)
+    if satz:
+        over["features"] = satz
     cfg = Config.load(args.config)
     if over:
         cfg = cfg.with_overrides(over)

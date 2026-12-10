@@ -85,6 +85,35 @@ def active_features(feature_set: FeatureSetCfg) -> list[str]:
     return [f for f in FEATURE_ORDER if getattr(feature_set, _FEATURE_SWITCH[f])]
 
 
+# Schalter des ersten und zweiten Satzes, getrennt. Vorher stand diese Liste
+# in drei Skripten und zwei Testdateien; weicht eine Kopie ab, vergleichen
+# Skripte stillschweigend verschiedene Saetze.
+V1_SWITCHES: tuple[str, ...] = tuple(dict.fromkeys(
+    _FEATURE_SWITCH[f] for f in FEATURE_ORDER[:10]
+))
+V2_SWITCHES: tuple[str, ...] = tuple(dict.fromkeys(
+    _FEATURE_SWITCH[f] for f in FEATURE_ORDER[10:]
+))
+
+
+def feature_set_override(name: str) -> dict:
+    """``features.set`` fuer die Skript-Option ``--features``.
+
+    ``v1`` laesst die Config unberuehrt (leeres dict), ``beide`` schaltet den
+    zweiten Satz dazu, ``v2`` schaltet den ersten ab. Letzteres dient der
+    Ablation: der Walk-Forward hat gezeigt, dass der zweite Satz den Befund
+    traegt, und das laesst sich nur so nachrechnen.
+    """
+    if name == "v1":
+        return {}
+    satz = {s: True for s in V2_SWITCHES}
+    if name == "v2":
+        satz.update({s: False for s in V1_SWITCHES})
+    elif name != "beide":
+        raise ValueError(f"Unbekannter Merkmalssatz: {name!r}")
+    return {"set": satz}
+
+
 def compute_features(
     df: pd.DataFrame,
     res: ResolvedFeatures,

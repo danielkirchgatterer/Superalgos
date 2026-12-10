@@ -44,19 +44,13 @@ from rlmt5.benchmarks import buy_and_hold
 from rlmt5.config import Config
 from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import build_dataset, segments_from_report
-from rlmt5.features import FeatureScaler, compute_features
+from rlmt5.features import (FeatureScaler, compute_features,
+                            feature_set_override)
 from rlmt5.splits import walk_forward_folds
 from rlmt5.experiment_log import ExperimentEntry, ExperimentLog
 from rlmt5.supervised import (
     evaluate_classifier, fit_classifier, tradeable_target, train_range_for_horizon,
 )
-
-V2_SET = {
-    "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
-    "atr_regime": True, "range_position": True, "time_of_day": True,
-    "day_of_week": True,
-}
-
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
@@ -85,15 +79,9 @@ def main() -> int:
     base = Config.load(args.config)
     exp_log = ExperimentLog(ROOT / base.run.artifacts_dir / "experiments.jsonl")
     ov: dict = {}
-    if args.features == "v2":
-        satz = dict(V2_SET)
-        satz.update({k: False for k in (
-            "log_return", "atr_normalized_range", "atr_normalized_body",
-            "atr_normalized_close_dist", "rsi", "macd", "bollinger_width",
-            "volume_zscore", "atr_relative")})
-        ov["features"] = {"set": satz}
-    elif args.features == "beide":
-        ov["features"] = {"set": dict(V2_SET)}
+    satz = feature_set_override(args.features)
+    if satz:
+        ov["features"] = satz
     if args.min_holding is not None:
         ov["env"] = {"limits": {"min_holding": args.min_holding}}
     if args.profile or args.cost_factor != 1.0:

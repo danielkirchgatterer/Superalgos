@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from rlmt5.config import Config
+from rlmt5.features import feature_set_override
 from rlmt5.data import load_parquet, parquet_path
 from rlmt5.dataset import segments_from_report
 from rlmt5.leakage_audit import audit_summary, run_audit
@@ -51,13 +52,9 @@ def main() -> int:
         over = {"timeframe": tf}
         if args.profile:
             over["costs"] = {"profile": args.profile}
-        if args.features == "beide":
-            over["features"] = {"set": {
-                "returns_multibar": True, "trend_slope": True,
-                "vol_ratio": True, "atr_regime": True,
-                "range_position": True, "time_of_day": True,
-                "day_of_week": True,
-            }}
+        satz = feature_set_override(args.features)
+        if satz:
+            over["features"] = satz
         cfg = base.with_overrides(over)
         path = parquet_path(data_dir, cfg.data.symbol, tf, cfg.data.source)
         if not path.exists():

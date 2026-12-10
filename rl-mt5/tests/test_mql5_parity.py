@@ -19,7 +19,8 @@ import pytest
 from rlmt5 import indicators as ind
 from rlmt5.config import Config
 from rlmt5.export_onnx import MQL5_FEATURE_ORDER as FEATURE_ORDER
-from rlmt5.features import FeatureScaler, compute_features
+from rlmt5.features import (FeatureScaler, compute_features,
+                            feature_set_override)
 
 import mql5_reference as mq
 
@@ -138,11 +139,9 @@ def _periods(cfg):
             "range_pos": f.range_pos}
 
 
-V2_SCHALTER = {
-    "returns_multibar": True, "trend_slope": True, "vol_ratio": True,
-    "atr_regime": True, "range_position": True, "time_of_day": True,
-    "day_of_week": True,
-}
+# Aus rlmt5, nicht als Kopie: eine abweichende Kopie wuerde einen anderen
+# Satz pruefen als die Skripte messen.
+V2_SCHALTER = feature_set_override("beide")["set"]
 
 
 def _epoch_sekunden(df):

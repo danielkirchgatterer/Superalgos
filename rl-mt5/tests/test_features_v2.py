@@ -283,3 +283,33 @@ def test_warmup_zaehlt_nur_aktive_features():
         "Der zweite Satz bringt laengere Fenster mit; eingeschaltet muss "
         "der Warmup steigen."
     )
+
+
+# ---------------------------------------------------------------------------
+# Der gemeinsame Schalter-Helfer
+# ---------------------------------------------------------------------------
+
+def test_feature_set_override_deckt_die_drei_saetze():
+    """Vorher stand diese Liste in drei Skripten und zwei Testdateien.
+
+    Weicht eine Kopie ab, messen Skripte stillschweigend verschiedene
+    Saetze -- und ein Vergleich zwischen ihren Berichten ist wertlos.
+    """
+    from rlmt5.features import active_features, feature_set_override
+
+    assert feature_set_override("v1") == {}
+    basis = Config.load()
+    assert len(active_features(basis.features.set)) == 10
+
+    beide = basis.with_overrides({"features": feature_set_override("beide")})
+    assert len(active_features(beide.features.set)) == 20
+
+    nur_v2 = basis.with_overrides({"features": feature_set_override("v2")})
+    aktiv = active_features(nur_v2.features.set)
+    assert len(aktiv) == 10
+    assert set(aktiv) == set(V2_SPALTEN), (
+        "v2 muss genau den zweiten Satz aktiv haben"
+    )
+
+    with pytest.raises(ValueError, match="Merkmalssatz"):
+        feature_set_override("v3")
