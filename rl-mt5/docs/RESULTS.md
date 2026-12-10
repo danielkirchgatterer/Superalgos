@@ -626,54 +626,106 @@ Befund steckt in einem Klassifikator. Siehe unten, Punkt 3, und
    Test, der keine Mehrfachtest-Korrektur braucht, und er ist einmal
    verwendbar.
 
+## PPO mit dem zweiten Merkmalssatz: der Vergleich auf identischen Folds
+
+Die zehn Features, die den Befund tragen, waren in der PPO-Kette nicht
+erreichbar — `--features` gab es nur in Skript 11 und im Leakage-Audit. Mit
+`--features beide`, `tickmill_relativ` und 6 Bars Mindesthaltedauer, 12
+Folds, Seed 42, 60.000 Schritte je Fold:
+
+| | PPO (20 Features) | Überwacht (boosting) | Buy-and-Hold |
+|---|---|---|---|
+| Sharpe, Median über dieselben 12 Folds | **+0,44** | **+1,45** | +0,27 |
+| Streuung über die Folds | 1,82 | 2,38 | 2,51 |
+| Standardfehler des Medians | 0,53 | 0,69 | — |
+| Folds besser als Buy-and-Hold | **8 / 12** (p = 0,19) | 6 / 12 (p = 0,61) | — |
+| Trades je Fold, Median | 128 | 206 | 1 |
+
+Gerechnet mit `scripts/15_ppo_vs_supervised.py`, das die Folds über die
+Zeitstempel der Testfenster zuordnet und abbricht, wenn Buy-and-Hold auf
+einem Paar nicht übereinstimmt.
+
+**Der Vorzeichentest ist unentschieden: 6 zu 6, p = 0,61.** Der höhere Median
+des Klassifikators kommt aus wenigen großen Folds (+23,0 % und +13,4 %
+Rendite in zwei Fenstern), nicht aus Gleichmäßigkeit — seine Streuung ist
+größer als die von PPO, und gegen Buy-and-Hold gewinnt er auf diesen Fenstern
+seltener als PPO.
+
+### Damit ist eine frühere Aussage überholt
+
+Der Satz „der Klassifikator ist der bessere Wert, und das ist ein Befund über
+PPO" stand auf einem Vergleich zweier Berichte mit verschiedenem Purge — und
+damit verschiedenen Fenstern und verschiedenen Benchmarks (B&H +0,38 gegen
++1,01). Auf identischen Fenstern verschwindet der Unterschied.
+
+Das ist auch für die Lieferung günstig: PPO ist die exportierbare Seite, und
+sie ist nicht nachweisbar schlechter. Die Exportlücke (Runbook 0.13) ist damit
+kleiner als zuvor beschrieben — sie bleibt, weil das höchste gemessene
+Einzelergebnis beim Klassifikator liegt, aber sie ist kein Hindernis mehr für
+eine Entscheidung über PPO.
+
+### Was dieser Lauf nicht zeigt
+
+Ein Seed, 12 Folds, eine Reward-Variante. 8 von 12 ist eine Mehrheit, aber
+p = 0,19: mit Münzwurf vereinbar. Bei einem Standardfehler von 0,53 auf dem
+Median ist +0,44 nicht von +0,27 zu unterscheiden.
+
 ## Overfitting-Bilanz
+
+Stand nach allen Läufen dieses Projekts, gerechnet mit
+`scripts/13_overfitting_report.py`:
 
 | | |
 |---|---|
-| Läufe insgesamt | 72 (H1 voll) + 90 (TF-Vergleich) |
-| Geprüfte TF-×-Reward-Kombinationen | **15** |
-| Beste Sharpe über alles (annualisiert) | −0,02 (D1/diff_sharpe) |
-| Erwartete Maximal-Sharpe bei 15 nutzlosen Varianten | **+3,56** |
-| **Deflationierte Sharpe-Ratio** | **0,000** |
+| Protokollierte Läufe | 1.021 |
+| Protokollierte Varianten (Seeds und Folds zählen nicht) | **52** |
+| Streuung der Variantenmediane | 0,860 |
+| Erwartete Maximal-Sharpe bei 52 nutzlosen Varianten | **+1,971** |
+| Bester gemessener Median | +1,452 |
+| **Deflationierte Sharpe-Ratio** | **0,037** |
 
-Bei 15 geprüften Kombinationen und einem Standardfehler von ±2,01 müsste das
-beste Ergebnis über +3,56 liegen, um nicht durch die Zahl der Versuche
-erklärbar zu sein. Gemessen ist −0,02.
+**Der beste Befund liegt unter der Latte.** Mit der Zahl der Versuche
+erklärbar.
 
-Die Zahl steigt mit jeder weiteren Variante: bei 3 Varianten läge die Latte
-bei +1,71, bei 18 bei +3,73. Wer lange genug sucht, findet einen Gewinner —
-das ist der Grund für diese Rechnung und nicht ihr Nebenprodukt.
+Das ist keine Korrektur eines Rechenfehlers, sondern die Folge der
+fortgesetzten Suche. Bei 23 protokollierten Varianten lag die Latte bei
++1,148, und +1,45 lag 0,30 darüber. Jeder weitere Lauf — die
+v1-Ablation, die Kostenfaktoren 2/3/5, logreg, der PPO-Lauf mit zwanzig
+Features — hat die Latte gehoben, ohne den Befund zu heben. Genau dafür wird
+gezählt.
 
-Hier ist das allerdings nebensächlich: ein negatives Ergebnis braucht keine
-Mehrfachtest-Korrektur, um als nicht belegt zu gelten.
-
-Zwei Mängel in der Buchführung sind behoben: `09_multi_tf.py` schrieb seine
-Läufe nicht ins Experiment-Log, weshalb der Zähler nur die drei
-H1-Varianten sah und die Latte zu niedrig ansetzte; und das Budget wurde
-aus `best_timesteps` gelesen — dem Zeitpunkt des besten Modells — statt aus
-dem Rechenbudget, was gleiche Läufe als ungleich auswies.
+Ein Mangel in der Zählung war allerdings einer: Walk-Forward-Notizen
+beginnen mit „Fold N", und das Suchmuster traf das nicht, weshalb jeder Fold
+als eigene Variante zählte — 166 statt 52, Latte +7,93. Das war eine
+Falschwarnung und ist behoben, mit Test.
 
 Der Standardfehler der annualisierten Sharpe beträgt bei 2.160 H1-Bars
-±2,01. Die gemessenen Mediane von −1,19 bis −2,17 liegen damit im Bereich
-eines Standardfehlers um Null — die Streuung über die Folds (2,64 bis 4,44)
-ist in allen drei Varianten größer als der Median. Was gemessen wurde, hängt
-stärker davon ab, welches Fenster gemessen wird, als von der Strategie.
+±2,01 je Fold und sinkt nur mit der Wurzel aus der Foldzahl: ±0,58 bei 12
+Folds, ±0,41 bei 24. Jede Aussage über einen Unterschied von weniger als
+einem Standardfehler ist keine.
 
 ## Was dieses Ergebnis nicht bedeutet
 
-* **Nicht**, dass die Pipeline falsch ist. Sie ist mehrfach gegengeprüft: 236
+* **Nicht**, dass die Pipeline falsch ist. Sie ist mehrfach gegengeprüft: 287
   Tests, acht Mutationstests auf dem MQL5-Code, ein ausführbarer
-  Leakage-Audit mit acht Prüfungen, Paritätsnachweis auf 500 Beobachtungen.
-  Vier echte Fehler wurden dabei gefunden und behoben (`docs/LEAKAGE_FINDINGS.md`,
-  Befunde 16 bis 20) — jeder hätte das Ergebnis in die andere Richtung
-  verfälscht, nicht in diese.
-* **Nicht**, dass RL für Trading nicht funktioniert. Es heißt, dass diese
-  Merkmale auf diesem Timeframe mit diesen Kosten kein Signal liefern, das
-  den Spread deckt.
+  Leakage-Audit mit acht Prüfungen auf beiden Merkmalssätzen, Parität auf 500
+  Beobachtungen mit allen zwanzig Features. Sieben echte Fehler kamen dabei
+  heraus (`docs/LEAKAGE_FINDINGS.md` Befunde 16–20, `docs/PARITY.md`) — und
+  zwei in der eigenen Buchführung, beide hier beschrieben.
+* **Nicht**, dass RL für Trading nicht funktioniert. Es heißt: mit diesen
+  zwanzig Merkmalen, diesem Timeframe und diesen Kosten ist kein Vorteil
+  nachweisbar, der die Zahl der Versuche übersteht.
+* **Nicht**, dass es nichts gefunden hat. Der Permutationstest ist eindeutig:
+  die Features tragen Information (AUC 0,561 gegen 0,504 auf gemischten
+  Zielen, 5,9 Standardfehler, 10 von 10 Folds). Sie reicht nicht sicher über
+  die Kosten.
 * **Nicht**, dass ein anderer Timeframe es löst. Der Vergleich über M15 bis
   D1 ist gerechnet: keine der 15 Kombinationen schlägt Buy-and-Hold in der
   Mehrheit der Folds. Auf D1 verliert der Agent am wenigsten, weil er dort
-  am seltensten handelt — nicht, weil dort ein Vorteil auftaucht.
+  am seltensten handelt.
+* **Nicht**, dass der zuletzt gemessene PPO-Lauf ein Vorteil ist. 8 von 12
+  Folds besser als Buy-and-Hold ist eine Mehrheit, aber p = 0,19, und der
+  Median liegt innerhalb eines Standardfehlers am Benchmark.
 
 ## Was sich lohnen würde
 
@@ -702,12 +754,31 @@ Arbeit.
 
 ## Freigabestatus
 
-`docs/RUNBOOK_DEMO_LIVE.md` Stufe 0.2 — "Agent schlägt Buy-and-Hold nach
-Kosten in der Mehrheit der Folds" — ist nicht erfüllt: 3 bis 5 von 24.
+Die Lage ist nicht mehr eindeutig negativ, und das ist genau der Zustand, in
+dem eine klare Regel gebraucht wird.
 
-**Die Demo-Stufe ist nicht freigegeben. Der EA soll nicht auf ein Konto,
-auch nicht auf ein Demokonto, solange das so bleibt.**
+| Bedingung | Stand |
+|---|---|
+| 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | **formal erfüllt** für PPO mit zwanzig Features: 8 von 12. Aber p = 0,19 — nicht unterscheidbar von Münzwurf |
+| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,037 bei 52 Varianten, Latte +1,971, bester Median +1,452 |
+| 0.5 Vorteil hält bei doppeltem Spread | nicht erfüllt: Nulldurchgang bei Kostenfaktor 2,94 |
+| 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |
+| 0.13 Freigegebenes Modell ist das gemessene | offen, aber entschärft: PPO ist auf identischen Folds nicht nachweisbar schlechter als der Klassifikator |
 
-Der gesperrte OOS-Block wurde nicht angetastet. Er ist die einzige
-unverbrauchte Prüfung, die noch übrig ist; sie auf ein Modell anzusetzen,
-das im Walk-Forward verliert, würde sie ohne Gegenwert verbrennen.
+**Die Demo-Stufe bleibt gesperrt.** Nicht, weil das Ergebnis negativ wäre,
+sondern weil 0.4 die Bedingung ist, die genau diesen Fall abdeckt: ein
+Ergebnis, das gut aussieht und nach 52 Versuchen gefunden wurde. Die Latte
+ist nicht deshalb hoch, weil die Strategie schlecht ist, sondern weil lange
+gesucht wurde — und das lässt sich nicht nachträglich wegrechnen.
+
+Der gesperrte OOS-Block ist unangetastet (0 Verwendungen,
+`scripts/14_final_oos.py --dry-run`). Er ist die einzige Prüfung, die keine
+Mehrfachtest-Korrektur braucht, und er ist genau einmal verwendbar. Nach 52
+Varianten ist er auch die einzige, die 0.4 noch beantworten kann: entweder
+der Vorteil zeigt sich dort, oder er war die Lotterie.
+
+Die Entscheidung darüber liegt beim Auftraggeber, nicht in diesem Dokument.
+Was dafür spricht, ihn jetzt zu verwenden: weitere Varianten heben die Latte
+weiter, der Block beantwortet die offene Frage sofort. Was dagegen spricht:
+mit einem Ergebnis, das 0,19 Signifikanz hat, ist die Wahrscheinlichkeit
+hoch, die einmalige Prüfung ohne Ergebnis zu verbrauchen.
