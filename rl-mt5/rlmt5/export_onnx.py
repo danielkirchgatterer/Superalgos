@@ -374,11 +374,20 @@ def write_manifest(model, cfg, dataset, onnx_path: Path | str, *,
         opset=opset,
         clip_sigma=float(cfg.features.clip.sigma) if cfg.features.clip.enabled else None,
         obs_limit=10.0,
+        # Alle Perioden, die RLFeatures.mqh liest -- auch die des zweiten
+        # Satzes. Das Manifest ist das Dokument, aus dem ein Mensch den
+        # Export nachbaut; eine Periode, die hier fehlt, fehlt ihm auch.
         periods={
             "atr": f.atr, "rsi": f.rsi, "macd_fast": f.macd_fast,
             "macd_slow": f.macd_slow, "macd_signal": f.macd_signal,
             "bollinger": f.bollinger, "sma_dist": f.sma_dist,
             "volume_z": f.volume_z,
+            "ret_mid": f.ret_mid, "ret_long": f.ret_long,
+            "trend_slope": f.trend_slope, "vol_short": f.vol_short,
+            "vol_long": f.vol_long, "atr_regime": f.atr_regime,
+            "range_pos": f.range_pos,
+            "ema_convergence": f.ema_convergence_bars,
+            "bars_needed": f.mql5_bars_needed,
         },
         warmup_bars=int(f.warmup_bars),
         cost_profile=cfg.costs.profile,

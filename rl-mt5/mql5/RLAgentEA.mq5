@@ -47,6 +47,14 @@ input ulong  InpMagic          = 777001;   // Magic Number
 input int    InpSlippagePoints = 20;       // Erlaubte Abweichung in Points
 input bool   InpVerbose        = true;     // Ausfuehrliche Protokollierung
 
+input group "Zeitfeatures"
+// hour_sin/cos und dow_sin/cos lesen die Oeffnungszeit der Bar. Trainiert
+// wurde auf UTC (Binance-Index); MT5 liefert Serverzeit. Bei Tickmill sind
+// das UTC+2 oder UTC+3, die vier Features waeren also um zwei bis drei
+// Stunden verschoben. Siehe docs/PARITY.md.
+input bool   InpTimeFeaturesUtc = true;    // Zeitfeatures auf UTC umrechnen
+input int    InpServerUtcOffsetHours = -99; // Versatz Server-UTC in Stunden; -99 = messen
+
 //--- Zustand --------------------------------------------------------
 long      g_onnx = INVALID_HANDLE;
 CTrade    g_trade;
@@ -55,6 +63,7 @@ double    g_peak_equity   = 0.0;
 bool      g_dd_stopped    = false;
 int       g_bars_in_pos   = 0;
 int       g_bars_needed   = 0;
+long      g_tz_offset     = 0;   // Sekunden, die von rates[].time abgezogen werden
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -129,6 +138,35 @@ int OnInit()
    // und liefert eine andere Beobachtung, ohne dass es auffaellt.
    // Siehe docs/PARITY.md.
    g_bars_needed = RL_BARS_NEEDED + 16;
+
+   // Zeitbasis der Zeitfeatures. Trainiert wurde auf UTC; rates[].time ist
+   // Serverzeit. Der gemessene Versatz (TimeCurrent - TimeGMT) wird auf eine
+   // halbe Stunde gerundet, weil Brokerversatz immer ein glattes Vielfaches
+   // davon ist und TimeGMT um Sekunden schwanken kann.
+   g_tz_offset = 0;
+   if(InpTimeFeaturesUtc && RL_FEATURE_COUNT >= 20)
+   {
+      if(InpServerUtcOffsetHours != -99)
+         g_tz_offset = (long)InpServerUtcOffsetHours * 3600;
+      else
+      {
+         long roh = (long)TimeCurrent() - (long)TimeGMT();
+         g_tz_offset = (long)MathRound((double)roh / 1800.0) * 1800;
+         // Im Strategy Tester ist TimeGMT modelliert und kann 0 ergeben.
+         // Das ist kein Fehler, aber es muss im Protokoll stehen: ein
+         // Testlauf mit 0 Versatz misst dann Serverzeit, nicht UTC.
+         if(MQLInfoInteger(MQL_TESTER) && g_tz_offset == 0)
+            Print("WARNUNG: Zeitversatz im Tester als 0 gemessen. Falls der "
+                  "Broker nicht auf UTC liegt, rechnen die Zeitfeatures mit "
+                  "Serverzeit. InpServerUtcOffsetHours setzen.");
+      }
+      PrintFormat("Zeitfeatures: Versatz Server->UTC %d s (%.1f h)%s.",
+                  (int)g_tz_offset, g_tz_offset / 3600.0,
+                  InpServerUtcOffsetHours != -99 ? " (vorgegeben)" : " (gemessen)");
+   }
+   else if(RL_FEATURE_COUNT >= 20)
+      Print("WARNUNG: Zeitfeatures rechnen mit Serverzeit. Weicht sie von "
+            "UTC ab, sind hour_* und dow_* gegenueber dem Training verschoben.");
 
    PrintFormat("RLAgentEA bereit. Modell %s, Fenster %d x %d Features, "
                "Vorlauf %d Bars (Warmup %d + EMA-Konvergenz %d + 16), Magic %I64u.",
@@ -296,11 +334,8 @@ void OnTick()
       l[i] = rates[src].low;
       c[i] = rates[src].close;
       v[i] = (double)rates[src].tick_volume;
-      // Oeffnungszeit der Bar. Die Features fuer Tageszeit und Wochentag
-      // lesen sie; MT5 liefert sie als Serverzeit, Python rechnet in UTC.
-      // Stimmt die Serverzeit nicht mit UTC ueberein, sind diese vier
-      // Features verschoben -- siehe docs/PARITY.md.
-      t[i] = rates[src].time;
+      // Oeffnungszeit der Bar, auf die Zeitbasis des Trainings gebracht.
+      t[i] = rates[src].time - g_tz_offset;
    }
 
    RLPeriods p;
