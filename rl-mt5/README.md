@@ -120,6 +120,19 @@ python scripts/17_overlay.py --timeframe H1 --max-folds 24
 #     Rendite/Maximalverlust bei 81 statt 100 % Zeit im Markt.
 python scripts/18_cost_aware.py --timeframe H1 --max-folds 24
 
+# 19) Seed-Ensemble statt Seed-Auswahl. Anlass: innerhalb einer Konfiguration
+#     korreliert Validierungs- mit Test-Sharpe nur mit r = +0,255 (6,5 %
+#     erklaerte Varianz, 294 Paare), eine Auswahl waehlt also zu 93,5 % nach
+#     Rauschen. Ein Ensemble braucht keine Rangordnung.
+#     Ergebnis: vorregistriertes Kriterium NICHT erfuellt -- der Median steigt
+#     (-0,40 auf +0,71), aber die Streuung faellt nicht und der Zuwachs kommt
+#     ueberwiegend aus Marktkopplung (r mit B&H +0,742 gegen +0,104).
+python scripts/05_walkforward.py --timeframe H1 --reward pnl \
+    --profile tickmill_relativ --features beide --min-holding 6h \
+    --seeds 42 1337 2024 --max-folds 12 --steps 60000 --tag ensemble
+python scripts/19_ensemble_report.py \
+    artifacts/reports/walkforward_H1_pnl_ensemble.json
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 

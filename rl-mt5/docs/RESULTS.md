@@ -1174,12 +1174,111 @@ denselben 6,5 % unterworfen. Das Ensemble entschärft nur die Auswahl **zwischen
 2 bis 4 Seeds. Das Ensemble ist damit ein **neuer Hebel**, nicht die Behebung eines Fehlers
 in den Zahlen, auf denen die bisherigen Schlüsse beruhen.
 
+## Das Seed-Ensemble: der Median steigt, aber aus dem falschen Grund
+
+Ein Lauf, H1, 12 Folds, Seeds 42/1337/2024, 60.000 Schritte, `pnl`,
+`tickmill_relativ`, 20 Merkmale, `min_holding 6h`, Gamma `auto`, `min_delta 0.0`.
+Beide Zahlen kommen aus **demselben** Training, je Fold gepaart:
+
+| Fold | Auswahl | Ensemble | Differenz | B&H |
+|---|---|---|---|---|
+| 0 | +4,55 | +2,76 | −1,78 | −2,15 |
+| 1 | −0,22 | +0,74 | +0,96 | +0,43 |
+| 2 | −0,64 | −0,31 | +0,33 | +0,11 |
+| 3 | +0,55 | +0,58 | +0,02 | +1,96 |
+| 4 | +1,44 | +1,21 | −0,23 | +0,65 |
+| 5 | −0,59 | +5,73 | +6,32 | +5,09 |
+| 6 | +1,27 | +2,84 | +1,57 | +4,05 |
+| 7 | −1,41 | −2,17 | −0,77 | −1,92 |
+| 8 | −2,45 | +0,67 | +3,12 | +1,67 |
+| 9 | +2,84 | −0,31 | −3,15 | +0,04 |
+| 10 | −1,62 | +1,16 | +2,78 | −0,89 |
+| 11 | −3,38 | −2,65 | +0,73 | −3,62 |
+
+| | Auswahl | Ensemble |
+|---|---|---|
+| **Median** | −0,40 | **+0,71** |
+| Mittel | +0,03 | +0,85 |
+| **Streuung (std)** | 2,15 | **2,16** |
+| > B&H | 5/12 | **6/12** |
+| positiv | 5/12 | 8/12 |
+| Trades je Fenster | 141 | 144 |
+| Zeit im Markt | 81,2 % | 86,5 % |
+
+### Das vorregistrierte Kriterium ist nicht erfüllt
+
+Verlangt waren **beide** Bedingungen: Median nicht niedriger **und** Streuung niedriger.
+Der Median stieg um +1,11. Der Streuungsfaktor ist **1,003**, vorhergesagt waren 0,73 bis
+0,89. **Kriterium nicht erfüllt.**
+
+### Meine Vorregistrierung war an dieser Stelle falsch aufgesetzt
+
+Das muss ich mir zuschreiben, nicht dem Ergebnis. `expected_variance_reduction` beschreibt
+den **seedbedingten** Anteil der Streuung eines einzelnen Folds. Die Standardabweichung
+**über die Folds** ist etwas anderes: sie wird vom Marktfenster bestimmt. Buy-and-Hold hat
+über dieselben 12 Folds eine Streuung von **2,40** -- mehr als beide Agenten. Diese
+Streuung kann kein Ensemble senken, weil sie nicht aus den Seeds kommt. Ich habe als
+sekundäre Kennzahl die falsche Größe festgelegt, vor dem Lauf, und deute sie nachträglich
+nicht in einen Erfolg um.
+
+### Der Medianzuwachs ist überwiegend Marktkopplung
+
+Entscheidend ist diese Zeile:
+
+| | r mit Buy-and-Hold über die 12 Folds |
+|---|---|
+| Auswahl-Seed | **+0,104** |
+| Ensemble | **+0,742** |
+
+Das Ensemble folgt dem Marktfenster deutlich stärker als der ausgewählte Seed. Über diese
+12 Folds lag der B&H-Median bei **+0,27**, also positiv. Eine Politik, die einem steigenden
+Markt stärker folgt, erzielt dort eine höhere Sharpe, ohne besser zu sein.
+
+Die Gegenprobe entscheidet: gegen Buy-and-Hold gewinnt das Ensemble in **6 von 12** Folds,
+die Auswahl in 5 von 12. Am Maßstab, der zählt, hat sich nichts geändert.
+
+Ein verstecktes Buy-and-Hold ist es dabei nicht: 144 Trades je Fenster, 11,6 Bars
+Haltedauer, 86,5 % Zeit im Markt. Es handelt aktiv und ist trotzdem netto so long-lastig,
+dass sein Fold-Ergebnis der Marktrichtung folgt.
+
+### Statistische Einordnung
+
+| | Wert |
+|---|---|
+| gepaarte Differenz je Fold, Mittel | +0,83 |
+| Streuung der Differenz | 2,47 |
+| SE des Mittels der Differenz | 0,71 |
+| t bei 11 Freiheitsgraden | +1,16 |
+| Vorzeichentest, Ensemble besser | 8/12, **p = 0,194** |
+
+Bei einem SE des Medians von 0,58 wäre ein Unterschied unter 1,2 ohnehin nicht von Rauschen
+zu trennen. +1,11 liegt knapp darunter, der Vorzeichentest liegt bei p = 0,194.
+
+### Fazit
+
+**Keine Verbesserung belegt.** Der Median steigt, aber das vorregistrierte Kriterium ist
+nicht erfüllt, der Zuwachs ist nicht signifikant, und er kommt überwiegend aus stärkerer
+Marktkopplung statt aus besseren Entscheidungen. Gegen Buy-and-Hold bleibt es bei 6 von 12.
+
+Was das Ensemble dennoch zeigt: die Seed-Auswahl nach Validierung ist in diesem Lauf
+**schlechter** als keine Auswahl (Median −0,40 gegen +0,71). Fold 0 ist das Lehrstück --
+der ausgewählte Seed erreicht +4,55 bei einem SE von ±2,01, während das Ensemble +2,76
+erzielt. Das ist die Auswahl-Lotterie in einer einzelnen Zahl. Für die bisherigen Befunde
+ändert das nichts, weil alle neueren Läufe mit einem Seed liefen und gar keine Seed-Auswahl
+hatten.
+
+Buchführung: die 12 Ensemble-Messungen sind eine zweite Messung je Testfenster und stehen
+im Protokoll (als `(nachgetragen)` gekennzeichnet, weil der laufende Prozess noch die
+ältere Fassung des Skripts im Speicher hatte). Variantenzähler **67 → 70**, Latte
+**+2,225 → +2,206**, bester gemessener Median unverändert **+1,452**, deflationierte Sharpe
+0,033.
+
 ## Freigabestatus
 
 | Bedingung | Stand |
 |---|---|
 | 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | im Walk-Forward formal erfüllt (8 von 12), **auf dem gesperrten Block nicht** |
-| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,030 bei 67 Varianten, Latte +2,225 |
+| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,033 bei 70 Varianten, Latte +2,206 |
 | 0.5 Vorteil hält bei doppeltem Spread | für PPO nicht erfüllt (Nulldurchgang bei Kostenfaktor 2,94); der Regimefilter handelt 10- bis 100-mal seltener und ist davon kaum betroffen |
 | 0.10 Gesperrter Block einmal gemessen | **erledigt**, Ergebnis negativ |
 | 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |

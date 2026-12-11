@@ -15,7 +15,7 @@ Alle Punkte muessen erfuellt sein. Ein nicht erfuellter Punkt ist kein
 | 0.1 | Walk-Forward ueber alle Folds gerechnet, nicht nur einen Ausschnitt | `artifacts/reports/walkforward_<TF>_<reward>.json`, `summary.n_folds` | erfuellt (24 Folds, 3 Varianten) |
 | 0.2 | Agent schlaegt Buy-and-Hold nach Kosten in der Mehrheit der Folds | `folds_beating_buy_hold > n_folds/2` | **nicht erfuellt** (3 bis 5 von 24; im TF-Vergleich 0 von 15 Kombinationen) |
 | 0.3 | Agent schlaegt das 95-Prozent-Quantil der Zufallspolicy in der Mehrheit der Folds | `folds_beating_random_p95` | erfuellt (20 bis 23 von 24), sagt aber wenig: die Zufallspolicy liegt bei Sharpe um -20 |
-| 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/09_multi_tf.py`, Abschnitt Overfitting | **nicht erfuellt** (0.000 bei 15 Varianten; Latte +3.56, gemessen -0.02) |
+| 0.4 | Deflationierte Sharpe ueber 0.95 bei der Zahl getesteter Varianten | `scripts/13_overfitting_report.py` | **nicht erfuellt** (0.033 bei 70 Varianten; Latte +2.206, bester gemessener Median +1.452) |
 | 0.5 | Vorteil haelt bei doppeltem Spread | `scripts/08_spread_sensitivity.py` | **nicht erfuellt**; der Null-Kosten-Lauf zeigt zudem, dass auch ohne Kosten nur Muenzwurf gegen Buy-and-Hold herauskommt (11 bis 12 von 24) |
 | 0.6 | Leakage-Audit ohne Befund der Stufe "fehler" | `scripts/06_leakage_audit.py` | erfuellt zum Zeitpunkt des letzten Laufs |
 | 0.7 | Paritaet Ebene 2 (g++) gruen | `pytest tests/test_mql5_compiled.py` | erfuellt, auch mit allen zwanzig Features: 500 Beobachtungen, 0 ausser Toleranz, max. 2,35e-07 |
@@ -202,3 +202,22 @@ nach jedem Schritt vier Wochen beobachten.
 * Es prueft nicht, ob der Broker den EA erlaubt. FTMO und aehnliche Anbieter
   haben Regeln zu Haltedauer, Wochenenden und Handelsfrequenz, die das
   Environment nicht modelliert.
+
+## Nachtrag: Seed-Ensemble (2026-12-11)
+
+Geprueft, ob ein Ensemble ueber alle Seeds die Seed-Auswahl nach Validierung
+schlaegt. Anlass: innerhalb einer Konfiguration korreliert die
+Validierungs-Sharpe mit der Test-Sharpe nur mit r = +0,255 (6,5 % erklaerte
+Varianz, 294 Paare), die Auswahl eines Gewinners ist also weitgehend eine
+Lotterie. Ein Ensemble braucht keine Rangordnung.
+
+Ergebnis: **vorregistriertes Kriterium nicht erfuellt.** Der Median stieg von
+-0,40 auf +0,71, aber die Streuung fiel nicht (Faktor 1,003 statt der
+vorhergesagten 0,73 bis 0,89), der Zuwachs ist nicht signifikant
+(Vorzeichentest 8/12, p = 0,194) und er kommt ueberwiegend aus staerkerer
+Marktkopplung: r mit Buy-and-Hold +0,742 gegen +0,104 beim ausgewaehlten Seed,
+bei einem B&H-Median von +0,27 auf diesen Foldern. Gegen Buy-and-Hold bleibt
+es bei 6 von 12 gegen 5 von 12.
+
+Fuer die Freigabe aendert das nichts. Bedingung 0.4 bleibt unerfuellt, jetzt
+bei 70 Varianten.
