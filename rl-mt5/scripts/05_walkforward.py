@@ -144,7 +144,30 @@ def main() -> int:
             e.net_return = fr.agent.get("net_return")
             e.max_drawdown = fr.agent.get("max_drawdown")
             e.n_trades = fr.agent.get("n_trades")
+            e.variant = (f"wf|{cfg.fingerprint()}|{cfg.timeframe}|auswahl"
+                         f"|{cfg.reward.kind}|{args.features}")
             exp_log.append(e)
+
+            # Das Ensemble ist eine ZWEITE Messung auf demselben
+            # Testfenster. Sie gehoert ins Protokoll, sonst zaehlt der
+            # Overfitting-Bericht sie nicht und die Latte faellt zu tief
+            # aus -- derselbe Fehler, der zweimal schon aufgetreten ist.
+            if fr.agent_ensemble:
+                ee = ExperimentEntry.from_config(
+                    cfg, kind="walkforward", seed=None,
+                    n_observations=fr.test_bars,
+                    note=(f"Fold {fr.number} Test "
+                          f"{fr.test_start[:10]}..{fr.test_end[:10]} "
+                          f"Ensemble {fr.ensemble_mode} k={fr.ensemble_n_models}"),
+                )
+                ee.sharpe = fr.agent_ensemble.get("sharpe")
+                ee.net_return = fr.agent_ensemble.get("net_return")
+                ee.max_drawdown = fr.agent_ensemble.get("max_drawdown")
+                ee.n_trades = fr.agent_ensemble.get("n_trades")
+                ee.variant = (f"wf|{cfg.fingerprint()}|{cfg.timeframe}"
+                              f"|ensemble_{fr.ensemble_mode}_k{fr.ensemble_n_models}"
+                              f"|{cfg.reward.kind}|{args.features}")
+                exp_log.append(ee)
 
     if len(reports) > 1:
         print("=" * 112)

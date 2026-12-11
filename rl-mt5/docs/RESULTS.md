@@ -1100,6 +1100,80 @@ nicht geplant war. Sie bläht den Variantenzähler um 2 auf, weil dieselbe
 Hypothese unter drei Schlüsseln steht; das ist konservativ und bleibt so
 stehen.
 
+## Wie viel Information das Validierungsfenster trägt -- und meine eigene Fehlmessung
+
+Nach dem gescheiterten Versuch, PPO über Gamma und die Modellauswahl zu verbessern, habe
+ich die Frage dahinter gemessen: wie gut sagt die Validierungs-Sharpe die Test-Sharpe
+voraus? Davon hängt ab, ob **irgendeine** Auswahlregel auf dem Validierungsfenster etwas
+verbessern kann.
+
+### Zuerst eine zu schwache Messung
+
+Mein erster Wert war Pearson **+0,057** auf n=24 Paaren (p = 0,796, 95 %-Intervall
+[-0,35, +0,45]), aus zwei Läufen. Daraus habe ich geschlossen, Validierung und Test seien
+"praktisch unkorreliert" und keine Auswahlregel könne helfen. **Dieser Schluss war
+falsch -- die Messung war zu schwach, um ihn zu tragen.** Das Intervall reichte bis +0,45;
+es schloss einen brauchbaren Zusammenhang gar nicht aus.
+
+### Gebündelt über alle Läufe, und dann zerlegt
+
+Alle Walk-Forward-Berichte liefern 294 Paare aus 23 Konfigurationen:
+
+| | Pearson | n | erklärte Varianz |
+|---|---|---|---|
+| gepoolt, Gruppen ignoriert | **+0,810** | 294 | 65,6 % |
+| **zwischen** den Konfigurationen (Gruppenmittel) | **+0,997** | 23 | — |
+| **innerhalb** einer Konfiguration (je Gruppe zentriert) | **+0,255** [+0,14, +0,36] | 294 | **6,5 %** |
+
+Die gepoolten +0,810 sind ein Artefakt und kein Befund. Sie entstehen daraus, dass ganze
+Konfigurationen in Validierung **und** Test kaputt sind: M15 mit `pnl` liegt im Mittel bei
+Validierung -40,1 und Test -36,7, M30 bei -14,2 und -14,3, H1 mit festem USD-Spread bei
+-8,1 und -8,3. Dass ein kaputter Lauf auf beiden Hälften kaputt ist, sagt nichts über
+Auswahlgüte. Deshalb ist r = +0,997 zwischen den Gruppen zwar sehr hoch, aber wertlos:
+diese Konfigurationen sind längst verworfen.
+
+Was bleibt, ist der Wert **innerhalb** einer Konfiguration: **r = +0,255**, Intervall
+[+0,14, +0,36], also 6,5 % erklärte Varianz. Das ist schwach, aber **signifikant positiv** --
+nicht null, wie ich bei n=24 geschlossen hatte.
+
+Je Konfiguration einzeln (Auszug, nur mit mindestens 6 Paaren):
+
+| Konfiguration | n | r |
+|---|---|---|
+| H1 `diff_sharpe` (24 Folds) | 48 | -0,03 |
+| H1 `penalized` (24 Folds) | 48 | +0,14 |
+| H1 `pnl` (24 Folds) | 48 | +0,35 |
+| H1 `pnl` 20 Merkmale, relativ | 12 | +0,19 |
+| H1 `pnl` mit Gamma- und Auswahl-Fix | 12 | +0,14 |
+
+### Was daraus folgt, und was nicht
+
+**Der Mindestabstand war der falsche Schluss.** Bei r = +0,255 trägt die Validierung
+echtes Signal, und eine Hürde von einem Standardfehler wirft es weg. Genau das zeigte das
+Ergebnis: mit Hürde lag der Test-Median bei **-0,38** gegen **+0,44** ohne, auf identischen
+12 Fenstern, und die gewählte Schrittzahl fiel von 45.056 auf 20.480. Der Default steht
+jetzt wieder auf `min_delta: 0.0`, mit dieser Begründung im Code; `"auto"` bleibt möglich.
+
+**Eine Auswahl eines Gewinners bleibt trotzdem aussichtslos.** 6,5 % erklärte Varianz
+heißt: wer aus mehreren Kandidaten den besten nach Validierung nimmt, wählt zu 93,5 % nach
+Rauschen. Bei einem SE von ±2,01 je Fenster ist der Erwartungswert dieser Auswahl fast
+vollständig Auswahlgewinn, nicht Modellgüte.
+
+**Der Hebel, der bei r = +0,255 noch wirkt, ist einer, der keine Rangordnung braucht.** Ein
+Ensemble über alle Seeds wählt nicht aus, sondern fasst zusammen. Der idiosynkratische Teil
+der Streuung fällt mit etwa 1/sqrt(k), der gemeinsame bleibt. Umgesetzt in
+`rlmt5/ensemble.py`, gemessen im nächsten Abschnitt.
+
+**Eine Einschränkung, die das Ensemble nicht löst:** jedes einzelne Modell wählt seinen
+Checkpoint weiterhin über das Validierungsfenster (Early Stopping). Diese Auswahl bleibt
+denselben 6,5 % unterworfen. Das Ensemble entschärft nur die Auswahl **zwischen** Seeds.
+
+**Und eine Klarstellung zu den bisherigen Zahlen:** alle neueren PPO-Läufe
+(`mh6rel`, `v2mh6rel`, `gammafix`) liefen mit **einem** Seed. Die Seed-Auswahl in
+`walkforward.py` betraf sie also gar nicht; sie betraf nur die frühen 24-Fold-Läufe mit
+2 bis 4 Seeds. Das Ensemble ist damit ein **neuer Hebel**, nicht die Behebung eines Fehlers
+in den Zahlen, auf denen die bisherigen Schlüsse beruhen.
+
 ## Freigabestatus
 
 | Bedingung | Stand |
