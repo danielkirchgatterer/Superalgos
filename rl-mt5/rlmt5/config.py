@@ -342,7 +342,12 @@ class HyperCfg(_Base):
     n_steps: int = 2048
     batch_size: int = 256
     n_epochs: int = 10
-    gamma: float = 0.999
+    # "auto" leitet gamma aus env.limits.max_holding ab, siehe resolve().
+    # Eine Zahl ueberschreibt das. Vorher stand hier ein fester Wert 0.999 fuer
+    # JEDEN Timeframe -- die eine zeitabhaengige Groesse, die nicht
+    # TF-parametrisch war. Auf D1 hiess das Horizont 1000 Bars fuer
+    # Positionen, die nach 14 Bars zwangsweise geschlossen werden.
+    gamma: float | str = "auto"
     gae_lambda: float = 0.95
     clip_range: float = 0.2
     ent_coef: float = 0.005
@@ -654,6 +659,7 @@ class Resolved:
     env: ResolvedEnv
     walkforward: ResolvedWalkForward
     eval_freq_bars: int
+    gamma: float = field(default=0.0)
     bars_per_year: float = field(default=0.0)
     annualization_sqrt: float = field(default=0.0)
     warnings: tuple[str, ...] = field(default=())
@@ -669,6 +675,7 @@ class Resolved:
             "env": self.env.__dict__,
             "walkforward": self.walkforward.__dict__ | {"fold_span": self.walkforward.fold_span},
             "eval_freq_bars": self.eval_freq_bars,
+            "gamma": self.gamma,
             "warnings": list(self.warnings),
         }
 
@@ -768,12 +775,37 @@ def resolve(cfg: Config) -> Resolved:
         step=tf.to_bars(cfg.walkforward.step),
         purge=purge_bars,
     )
+    # Diskontfaktor aus dem Environment ableiten, nicht raten. Eine Position
+    # wird nach env.limits.max_holding Bars zwangsweise geschlossen; was
+    # danach passiert, kann die jetzige Aktion nicht mehr verursachen.
+    # gamma = 1 - 1/max_holding ist damit der laengste Horizont, ueber den die
+    # Wertfunktion ueberhaupt etwas zu lernen hat. Alles darueber ist Rauschen,
+    # das sie trotzdem fitten soll.
+    gamma_cfg = cfg.training.hyperparams.gamma
+    if isinstance(gamma_cfg, str):
+        if gamma_cfg != "auto":
+            raise ValueError(
+                f"training.hyperparams.gamma={gamma_cfg!r}: erlaubt sind eine "
+                f'Zahl in [0,1) oder "auto".')
+        gamma = 1.0 - 1.0 / max(env.max_holding, 2)
+        if env.max_holding < 10:
+            warnings.append(
+                f"max_holding ist nur {env.max_holding} Bars, abgeleitetes "
+                f"gamma {gamma:.4f} ist sehr kurzsichtig. Auf grossen "
+                f"Timeframes env.limits.max_holding pruefen.")
+    else:
+        gamma = float(gamma_cfg)
+        if not 0.0 <= gamma < 1.0:
+            raise ValueError(
+                f"training.hyperparams.gamma={gamma}: muss in [0,1) liegen.")
+
     return Resolved(
         timeframe=tf,
         features=feats,
         env=env,
         walkforward=wf,
         eval_freq_bars=tf.to_bars(cfg.training.early_stopping.eval_freq_bars),
+        gamma=gamma,
         bars_per_year=tf.bars_per_year,
         annualization_sqrt=tf.annualization_sqrt,
         warnings=tuple(warnings),

@@ -185,7 +185,13 @@ training:
     n_steps: 2048
     batch_size: 256
     n_epochs: 10
-    gamma: 0.999
+    # "auto": gamma = 1 - 1/max_holding, also der laengste Horizont, ueber den
+    # die jetzige Aktion ueberhaupt noch etwas verursachen kann -- nach
+    # env.limits.max_holding wird die Position zwangsweise geschlossen.
+    # Vorher stand hier 0.999 fuer JEDEN Timeframe, Horizont 1000 Bars. Auf D1
+    # waren das 1000 Bars fuer Positionen mit 14 Bars Hoechsthaltedauer,
+    # Faktor 71. Die Wertfunktion sollte damit Rauschen fitten.
+    gamma: auto
     gae_lambda: 0.95
     clip_range: 0.2
     ent_coef: 0.005

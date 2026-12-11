@@ -92,6 +92,11 @@ class TrainResult:
     total_timesteps_run: int
     stopped_early: bool
     wall_seconds: float
+    #: Mindestabstand, den ein neuer Bestwert ueberschreiten musste.
+    selection_min_delta: float = 0.0
+    #: Wie oft ein hoeherer Messwert verworfen wurde, weil er den Abstand
+    #: nicht erreichte. Jeder davon waere vorher zum Bestwert geworden.
+    n_rejected_by_delta: int = 0
     history: list[EvalPoint] = field(default_factory=list)
     final_val_metrics: dict | None = None
 
@@ -158,6 +163,7 @@ class TradingEvalCallback(BaseCallback):
         metric: str,
         best_model_path: Path,
         smoothing: int = 1,
+        min_delta: float = 0.0,
         verbose: int = 1,
     ):
         super().__init__(verbose)
@@ -167,6 +173,16 @@ class TradingEvalCallback(BaseCallback):
         self.patience = max(1, int(patience))
         self.metric = metric
         self.smoothing = max(1, int(smoothing))
+        # Mindestabstand, den ein neuer Bestwert ueberschreiten muss. Ohne ihn
+        # ist die Auswahl das MAXIMUM ueber alle Auswertungen, und das Maximum
+        # aus N Ziehungen mit Standardfehler SE liegt allein durch Zufall bei
+        # etwa SE*sqrt(2 ln N): auf H1 mit 90 Tagen Validierung (SE 2.01) sind
+        # das bei 24 Auswertungen +5.1. Gemessen wurde einmal eine
+        # Validierungs-Sharpe von +4.15 bei einer Test-Sharpe von -1.79 --
+        # genau dieser Fall. Der Wert wird in train() aus dem Fenster
+        # gerechnet, nicht gesetzt.
+        self.min_delta = max(0.0, float(min_delta))
+        self.n_rejected_by_delta = 0
         self.best_model_path = Path(best_model_path)
         self.best_value = -np.inf
         self.best_timesteps = 0
@@ -194,7 +210,13 @@ class TradingEvalCallback(BaseCallback):
         else:
             smoothed = float(np.mean(self._window))
 
-        improved = smoothed > self.best_value
+        # Ein neuer Bestwert muss den alten um mindestens min_delta
+        # uebertreffen. Der erste endliche Wert kommt durch, weil best_value
+        # mit -inf startet.
+        improved = smoothed > self.best_value + self.min_delta
+        if (not improved and np.isfinite(smoothed)
+                and smoothed > self.best_value):
+            self.n_rejected_by_delta += 1
         if improved:
             self.best_value = smoothed
             self.best_timesteps = int(self.num_timesteps)
@@ -282,7 +304,7 @@ def train(
         n_steps=hp.n_steps,
         batch_size=hp.batch_size,
         n_epochs=hp.n_epochs,
-        gamma=hp.gamma,
+        gamma=res.gamma,          # aus max_holding abgeleitet, TF-parametrisch
         gae_lambda=hp.gae_lambda,
         clip_range=hp.clip_range,
         ent_coef=hp.ent_coef,
@@ -311,13 +333,26 @@ def train(
                 "(Vielfaches des PPO-Rollouts von %d).",
                 res.eval_freq_bars, eval_freq, rollout,
             )
+        # Mindestabstand fuer einen neuen Bestwert: ein Standardfehler der
+        # geglaetteten Schaetzung auf diesem Validierungsfenster. Gerechnet,
+        # nicht gesetzt -- SE = sqrt(bars_per_year / n_bars), geglaettet
+        # geteilt durch sqrt(smoothing). Nur sinnvoll fuer Metriken, die eine
+        # annualisierte Sharpe sind; fuer andere bleibt der Abstand 0.
+        glatt = max(1, cfg.training.early_stopping.smoothing)
+        if cfg.training.early_stopping.metric == "sharpe":
+            min_delta = float(np.sqrt(res.bars_per_year
+                                      / max(1, val_dataset.n_bars))
+                              / np.sqrt(glatt))
+        else:
+            min_delta = 0.0
         callback = TradingEvalCallback(
             val_dataset, cfg,
             eval_freq=eval_freq,
             patience=cfg.training.early_stopping.patience_evals,
             metric=cfg.training.early_stopping.metric,
             best_model_path=best_path,
-            smoothing=cfg.training.early_stopping.smoothing,
+            smoothing=glatt,
+            min_delta=min_delta,
             verbose=verbose,
         )
         if cfg.training.early_stopping.warn_sharpe_se and verbose:
@@ -360,6 +395,9 @@ def train(
         total_timesteps_run=int(model.num_timesteps),
         stopped_early=bool(callback.stopped_early) if callback else False,
         wall_seconds=wall,
+        selection_min_delta=float(callback.min_delta) if callback else 0.0,
+        n_rejected_by_delta=(int(callback.n_rejected_by_delta)
+                             if callback else 0),
         history=list(callback.history) if callback else [],
         final_val_metrics=final_metrics.as_dict(),
     )
