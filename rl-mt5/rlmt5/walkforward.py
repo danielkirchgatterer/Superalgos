@@ -70,6 +70,19 @@ class FoldResult:
     best_seed: int | None = None
     selection_metric: str = ""
 
+    # Ensemble ueber ALLE Seeds, ohne Auswahl nach Validierung.
+    # Grund: innerhalb einer Konfiguration korreliert Validierungs- mit
+    # Test-Sharpe nur mit r = +0,255 (6,5 % erklaerte Varianz, n=294),
+    # die Seed-Auswahl ist also weitgehend eine Lotterie. Siehe
+    # rlmt5/ensemble.py und docs/RESULTS.md.
+    agent_ensemble: dict = field(default_factory=dict)
+    ensemble_mode: str = ""
+    ensemble_n_models: int = 0
+
+    @property
+    def ensemble_sharpe(self) -> float:
+        return float(self.agent_ensemble.get("sharpe", float("nan")))
+
     @property
     def agent_sharpe(self) -> float:
         return float(self.agent.get("sharpe", float("nan")))
@@ -285,6 +298,18 @@ def run_fold(
     model = PPO.load(model_path, device="cpu")
     agent_m = evaluate_model(model, test_ds, cfg)
 
+    # Zusaetzlich das Ensemble ueber ALLE Seeds, ohne Auswahl. Laeuft durch
+    # denselben evaluate_model-Pfad, damit die Zahlen vergleichbar sind.
+    # Bei einem einzigen Seed ist das Ensemble identisch mit dem Modell;
+    # dann wird nicht doppelt gemessen.
+    ens_m = None
+    ens_mode = cfg.evaluation.ensemble_mode
+    pfade = [d["model_path"] for d in per_seed if d.get("model_path")]
+    if ens_mode and len(pfade) > 1:
+        from .ensemble import load_ensemble
+        ens = load_ensemble(pfade, mode=ens_mode)
+        ens_m = evaluate_model(ens, test_ds, cfg)
+
     bh = buy_and_hold(test_ds, cfg, with_costs=True)
     bh_gross = buy_and_hold(test_ds, cfg, with_costs=False)
     rnd = random_policy(test_ds, cfg, seeds=cfg.evaluation.benchmarks.random_seeds)
@@ -306,6 +331,9 @@ def run_fold(
         random_p95_return=float(rnd.quantile("net_return", 0.95)),
         seeds=list(seeds),
         per_seed=per_seed,
+        agent_ensemble=_metrics_dict(ens_m) if ens_m is not None else {},
+        ensemble_mode=ens_mode if ens_m is not None else "",
+        ensemble_n_models=len(pfade) if ens_m is not None else 0,
         best_seed=best_seed,
         selection_metric=metric,
     )

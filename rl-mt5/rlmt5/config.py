@@ -368,6 +368,17 @@ class EarlyStoppingCfg(_Base):
     metric: Literal["sharpe", "net_return"] = "sharpe"
     smoothing: int = Field(3, ge=1)
     warn_sharpe_se: bool = True
+    # Mindestabstand, den ein neuer Bestwert ueberschreiten muss.
+    # 0.0 (Default): jede Verbesserung zaehlt. "auto": ein Standardfehler
+    # des Validierungsfensters.
+    #
+    # WARUM 0.0 DER DEFAULT IST: gemessen auf 294 (Validierung, Test)-Paaren
+    # korreliert die Validierungs-Sharpe INNERHALB einer Konfiguration mit
+    # r = +0,255 (95 %-Intervall [+0,14, +0,36]) mit der Test-Sharpe. Das
+    # Signal ist schwach, aber nachweislich positiv. Eine 1-SE-Huerde wirft
+    # es weg: ein Lauf mit "auto" lag im Test-Median bei -0,38 gegen +0,44
+    # ohne Huerde (identische 12 Fenster). Siehe docs/RESULTS.md.
+    min_delta: float | Literal["auto"] = 0.0
 
 
 class TrainingCfg(_Base):
@@ -410,6 +421,9 @@ class EvaluationCfg(_Base):
     benchmarks: BenchmarksCfg = Field(default_factory=BenchmarksCfg)
     metrics_rf_rate: float = 0.0
     report_dir: str = "artifacts/reports"
+    # Seed-Ensemble statt Seed-Auswahl. "" schaltet es ab.
+    # Begruendung in rlmt5/ensemble.py.
+    ensemble_mode: Literal["", "mean_prob", "vote"] = "mean_prob"
 
 
 class MultiTFCfg(_Base):

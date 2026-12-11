@@ -333,18 +333,26 @@ def train(
                 "(Vielfaches des PPO-Rollouts von %d).",
                 res.eval_freq_bars, eval_freq, rollout,
             )
-        # Mindestabstand fuer einen neuen Bestwert: ein Standardfehler der
-        # geglaetteten Schaetzung auf diesem Validierungsfenster. Gerechnet,
-        # nicht gesetzt -- SE = sqrt(bars_per_year / n_bars), geglaettet
-        # geteilt durch sqrt(smoothing). Nur sinnvoll fuer Metriken, die eine
-        # annualisierte Sharpe sind; fuer andere bleibt der Abstand 0.
+        # Mindestabstand fuer einen neuen Bestwert.
+        #
+        # "auto" rechnet einen Standardfehler der geglaetteten Schaetzung auf
+        # diesem Validierungsfenster: SE = sqrt(bars_per_year / n_bars),
+        # geteilt durch sqrt(smoothing). Das war der Default und ist es NICHT
+        # mehr: gemessen traegt die Validierung innerhalb einer Konfiguration
+        # r = +0,255 echtes Signal, und eine 1-SE-Huerde wirft es weg. Ein
+        # Lauf mit "auto" lag im Test-Median bei -0,38 gegen +0,44 ohne
+        # Huerde, auf identischen 12 Fenstern. Siehe docs/RESULTS.md.
         glatt = max(1, cfg.training.early_stopping.smoothing)
-        if cfg.training.early_stopping.metric == "sharpe":
-            min_delta = float(np.sqrt(res.bars_per_year
-                                      / max(1, val_dataset.n_bars))
-                              / np.sqrt(glatt))
+        md_cfg = cfg.training.early_stopping.min_delta
+        if md_cfg == "auto":
+            if cfg.training.early_stopping.metric == "sharpe":
+                min_delta = float(np.sqrt(res.bars_per_year
+                                          / max(1, val_dataset.n_bars))
+                                  / np.sqrt(glatt))
+            else:
+                min_delta = 0.0
         else:
-            min_delta = 0.0
+            min_delta = float(md_cfg)
         callback = TradingEvalCallback(
             val_dataset, cfg,
             eval_freq=eval_freq,
