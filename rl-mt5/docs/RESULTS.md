@@ -1010,12 +1010,102 @@ messbar: PPOs Beobachtung enthält den Zustand, seine Aktionsfolge hängt also
 davon ab, was das Overlay vorher getan hat. Das bräuchte einen Eingriff im
 Environment. Nach diesem Ergebnis lohnt er nicht.
 
+## Die kostenbewusste Schwelle: hergeleitet statt gewählt -- und neutral
+
+`scripts/18_cost_aware.py`, `rlmt5/costaware.py`.
+
+Die Diagnose des gescheiterten Overlays sagte, *wonach* gefiltert werden muss:
+nicht nach einem fremden Signal, sondern nach dem Vorteil des Modells selbst,
+gemessen gegen die Kosten. Die Hürde ist hergeleitet, nicht gewählt:
+
+    p* = 0,5 + k / (2m)   →   nötiger Abstand zu 0,5:   e = k / (2m)
+
+`k` sind die Round-Trip-Kosten, `m` die erwartete absolute Bewegung über den
+Horizont, beides als Anteil des Nominals. Beides schwankt je Bar — `k` beim
+festen USD-Spread um den Faktor 15 über den Kursbereich, `m` mit der
+Volatilität. Die Schwelle wird darum **je Bar gerechnet** statt einmal
+gewählt: in ruhigen Phasen verlangt sie mehr Vorteil, in bewegten weniger.
+
+**Gefittet wird genau ein Skalar je Fold**, auf dem Trainingsfenster mit
+demselben Horizontabschnitt wie das Ziel des Klassifikators: das Verhältnis
+von mittlerer Bewegung über `h` Bars zu `ATR/Kurs`. Ihn zu raten wäre eine
+versteckte Wahl. Gemessen liegt er bei 1,10 bis 1,18 — eine Irrfahrt ergäbe
+1,96, die Bewegung über 6 Bars ist also deutlich kleiner als die ATR-Spanne
+erwarten lässt.
+
+### Ergebnis, H1, 24 Folds, SE des Medians ±0,41
+
+Gerechnete Schwelle im Median 2,24 Prozentpunkte über 0,5, Round-Trip-Kosten
+0,0388 %.
+
+| Schwelle | Sharpe~ | Rend~ | MaxDD~ | Rd/DD~ | Trades~ | imMarkt | > B&H | positiv |
+|---|---|---|---|---|---|---|---|---|
+| **fest 0 (Messlatte)** | **+1,45** | +3,4 % | 8,7 % | **+0,71** | 214 | 100 % | 14/24 (p 0,271) | 18/24 (p 0,011) |
+| fest 0,05 | +1,38 | +3,1 % | **6,0 %** | +0,63 | 218 | 61 % | 15/24 | 18/24 |
+| fest 0,10 | +1,23 | +2,1 % | 7,3 % | +0,48 | 162 | 31 % | 12/24 | 15/24 |
+| gerechnet ×0,5 | +0,86 | +1,9 % | 9,8 % | +0,35 | 219 | 90 % | 11/24 | 16/24 |
+| **gerechnet ×1** | +1,16 | +3,2 % | 8,7 % | **+0,71** | 222 | **81 %** | **17/24 (p 0,032)** | **19/24 (p 0,003)** |
+| gerechnet ×2 | +1,28 | +3,7 % | 8,8 % | +0,56 | 214 | 63 % | 14/24 | 17/24 |
+
+**Die vorregistrierte Schwelle verbessert den Sharpe nicht.** +1,16 gegen
++1,45, also −0,29 oder −0,7 Standardfehler, und foldweise besser in 12 von 24
+(p = 0,581) — ein Münzwurf. Auf `Rendite/Maximalverlust` ist sie exakt neutral:
++0,71 gegen +0,71, Differenz +0,00.
+
+Was sie bringt, ist eines: **dasselbe risikobereinigte Ergebnis bei 81 %
+statt 100 % Zeit im Markt.** Das ist kein Sharpe-Gewinn, aber 19 % weniger
+Kapital im Risiko und entsprechend weniger Swap. Zwei Nebenzahlen fallen
+besser aus — 17 von 24 Folds über Buy-and-Hold statt 14 (p = 0,032), 19 von 24
+positiv statt 18 (p = 0,003). Beide sind **nicht** der vorregistrierte
+Vergleich, und beide sind nicht unabhängig von der Messlatte: dasselbe Modell,
+dieselben Folds.
+
+### Ein mechanischer Vorbehalt
+
+Die Schwelle wird aus der ATR gerechnet, und `atr_rel` sowie `atr_regime`
+gehören zu den zwanzig Merkmalen des Modells. Der Filter ist damit **nicht
+unabhängig** von dem, was das Modell sieht: er kann das Modell gerade dort
+unterdrücken, wo es selbst auf Volatilität reagiert. Das ist keine Leakage —
+jede Bar sieht nur ihre Vergangenheit, `tests/test_costaware.py` prüft das
+durch Veränderung der Zukunft — aber es erklärt, warum eine hergeleitete
+Schwelle nicht automatisch besser ist als eine feste.
+
+### Zwei Fehler in meiner eigenen Buchführung
+
+Beide gefunden, weil der Variantenbericht nach diesem Lauf unplausibel aussah.
+
+1. **Probeläufe zählten doppelt.** Ein Lauf mit 3 Folds und der spätere mit 24
+   teilen denselben Variantenschlüssel, also zählten die Folds 1 bis 3
+   zweimal. Der Bericht wies dadurch einen Median von **+1,580** als bestes
+   Ergebnis aus, obwohl der wahre 24-Fold-Median **+1,452** ist. 42 doppelte
+   Messungen, jetzt über `dedupe_folds` entfernt — Schlüssel ist (Variante,
+   Foldnummer), der spätere Lauf gewinnt, Einträge ohne Foldnummer bleiben
+   alle stehen. Drei Tests.
+2. **Die deflationierte Sharpe rechnete auf einer Beobachtung.** Die neuen
+   Einträge trugen kein `n_observations`, der Bericht meldete „gerechnet auf 1
+   Beobachtungen" und eine DSR von 0,000. Jetzt tragen `17_overlay` und
+   `18_cost_aware` die Testfenstergröße mit: 51.840 Beobachtungen, DSR 0,030.
+
+### Variantenbilanz
+
+67 Varianten, Latte **+2,225**, bester gemessener Median **+1,452** — der
+Klassifikator ohne jede Schwelle, also derselbe Wert wie vor beiden
+Versuchen. Deflationierte Sharpe 0,030.
+
+Eine Beobachtung am Rand, die für sich spricht: derselbe Klassifikator wird
+jetzt über drei unabhängige Codepfade gemessen — `11_supervised_baseline`,
+`17_overlay` als `model_only` und `18_cost_aware` als `fest 0.00` — und alle
+drei liefern **+1,452 bei Streuung 2,08**. Das ist eine Konsistenzprüfung, die
+nicht geplant war. Sie bläht den Variantenzähler um 2 auf, weil dieselbe
+Hypothese unter drei Schlüsseln steht; das ist konservativ und bleibt so
+stehen.
+
 ## Freigabestatus
 
 | Bedingung | Stand |
 |---|---|
 | 0.2 Agent schlägt Buy-and-Hold in der Mehrheit der Folds | im Walk-Forward formal erfüllt (8 von 12), **auf dem gesperrten Block nicht** |
-| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,012 bei 61 Varianten, Latte +2,107 |
+| 0.4 Deflationierte Sharpe über 0,95 | **nicht erfüllt**: 0,030 bei 67 Varianten, Latte +2,225 |
 | 0.5 Vorteil hält bei doppeltem Spread | für PPO nicht erfüllt (Nulldurchgang bei Kostenfaktor 2,94); der Regimefilter handelt 10- bis 100-mal seltener und ist davon kaum betroffen |
 | 0.10 Gesperrter Block einmal gemessen | **erledigt**, Ergebnis negativ |
 | 0.11 Zeitversatz des Brokers bestimmt | offen, braucht MT5 |

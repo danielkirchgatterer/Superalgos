@@ -155,3 +155,57 @@ def test_notiz_mit_vorangestelltem_text_bleibt_unterscheidbar(log, cfg):
         log.append(e)
     schluessel = {x.variant_key for x in log.entries()}
     assert len(schluessel) == 2, schluessel
+
+
+def test_dedupe_folds_ersetzt_den_probelauf(cfg):
+    """Probelauf und vollstaendiger Lauf duerfen Folds nicht doppelt zaehlen.
+
+    Beide schreiben denselben Variantenschluessel. Ohne Entdoppelung zaehlen
+    die ersten Folds zweimal und verschieben den Median -- einmal hat das
+    einen Median von +1,45 als +1,58 ausgewiesen.
+    """
+    from rlmt5.experiment_log import dedupe_folds
+
+    def mach(nr, sharpe):
+        e = _entry(cfg, sharpe=sharpe, seed=1)
+        e.variant = "V"
+        e.note = f"H1/x Fold {nr}"
+        return e
+
+    eintraege = ([mach(n, 5.0) for n in (1, 2, 3)]          # Probelauf
+                 + [mach(n, 0.0) for n in (1, 2, 3, 4, 5)])  # voller Lauf
+    behalten, entfernt = dedupe_folds(eintraege)
+    assert entfernt == 3
+    assert len(behalten) == 5
+    assert sorted(e.sharpe for e in behalten) == [0.0] * 5, (
+        "der spaetere Lauf muss den Probelauf ersetzen, nicht ergaenzen")
+
+
+def test_dedupe_folds_laesst_eintraege_ohne_foldnummer_stehen(cfg):
+    from rlmt5.experiment_log import dedupe_folds
+
+    def mach(note, sharpe):
+        e = _entry(cfg, sharpe=sharpe, seed=1)
+        e.variant = "V"
+        e.note = note
+        return e
+
+    eintraege = [mach("Validierung", 1.0), mach("Validierung", 2.0),
+                 mach("H1 Fold 1", 3.0)]
+    behalten, entfernt = dedupe_folds(eintraege)
+    assert entfernt == 0, "ohne Foldnummer ist Gleichheit nicht entscheidbar"
+    assert len(behalten) == 3
+
+
+def test_dedupe_folds_trennt_verschiedene_varianten(cfg):
+    from rlmt5.experiment_log import dedupe_folds
+
+    def mach(variant, sharpe):
+        e = _entry(cfg, sharpe=sharpe, seed=1)
+        e.variant = variant
+        e.note = "H1/x Fold 1"
+        return e
+
+    behalten, entfernt = dedupe_folds([mach("A", 1.0), mach("B", 2.0)])
+    assert entfernt == 0
+    assert len(behalten) == 2

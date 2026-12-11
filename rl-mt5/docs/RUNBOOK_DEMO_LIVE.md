@@ -60,6 +60,11 @@ Vorteil nicht, und das Modell, das ihn traegt, ist nicht exportierbar
 den Klassifikator selbst nach ONNX bringen, oder PPO so weit treiben, dass
 er die Messlatte erreicht.
 
+Die kostenbewusste Schwelle (scripts/18_cost_aware.py) ist gemessen und
+neutral: kein Sharpe-Gewinn (-0,29, also -0,7 SE, foldweise 12 von 24) und
+dasselbe Rendite/Maximalverlust, aber bei 81 statt 100 % Zeit im Markt. Auch
+sie ist kein Weg zu einer Freigabe.
+
 Das Overlay aus Filter und gelerntem Modell (scripts/17_overlay.py) ist
 gemessen und negativ: keine der acht Varianten schlaegt das Modell ohne
 Overlay, auch nicht bei Rendite/Maximalverlust. Es ist damit kein Weg zu einer

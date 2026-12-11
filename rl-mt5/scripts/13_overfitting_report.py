@@ -47,6 +47,7 @@ import numpy as np
 
 from rlmt5.config import Config
 from rlmt5.experiment_log import (
+    dedupe_folds,
     ExperimentLog, deflated_sharpe_ratio, expected_max_sharpe,
 )
 
@@ -100,6 +101,11 @@ def main() -> int:
         print("Keine protokollierten Laeufe mit Sharpe gefunden.")
         return 1
 
+    # Ein Probelauf mit wenigen Folds und der spaetere vollstaendige Lauf
+    # teilen denselben Variantenschluessel: ohne Entdoppelung zaehlen die
+    # ersten Folds zweimal und verschieben den Median.
+    eintraege, doppelt = dedupe_folds(eintraege)
+
     nach_variante: dict[str, list] = defaultdict(list)
     for e in eintraege:
         nach_variante[e.variant_key].append(e)
@@ -132,6 +138,10 @@ def main() -> int:
     print("Overfitting-Bilanz")
     print("=" * 100)
     print(f"Protokollierte Laeufe          {len(eintraege)}")
+    if doppelt:
+        print(f"Doppelte Messungen entfernt    {doppelt}"
+              f"  -- gleiche Variante und Foldnummer, z. B. Probelauf und "
+              f"vollstaendiger Lauf")
     print(f"Protokollierte Varianten       {n_prot}")
     if einzeln:
         print(f"Ausgelassen (unter {args.min_folds} Messungen)  {len(einzeln)}"

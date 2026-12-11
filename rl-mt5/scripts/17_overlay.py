@@ -181,6 +181,7 @@ def main() -> int:
                         "n_trades": m.n_trades,
                         "avg_holding_bars": m.avg_holding_bars,
                         "total_costs": m.total_costs,
+                        "test_bars": fold.test.end - fold.test.start,
                         "exposure": exposure(act),
                         "bh_sharpe": bh.sharpe, "bh_return": bh.net_return,
                         "bh_max_drawdown": bh.max_drawdown,
@@ -245,6 +246,7 @@ def main() -> int:
             for x in z:
                 e = ExperimentEntry.from_config(
                     cfg, kind="overlay",
+                    n_observations=x["test_bars"],
                     note=(f"{tf}/{regel}/SMA {sma_txt}/{args.kind}/"
                           f"{args.features} h={args.horizon} "
                           f"thr={args.threshold:.2f} "

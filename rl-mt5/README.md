@@ -114,6 +114,12 @@ python scripts/16_regime_filter.py --timeframe D1 H4 H1 --profile tickmill_relat
 #     auch nicht bei Rendite/Maximalverlust. Siehe docs/RESULTS.md.
 python scripts/17_overlay.py --timeframe H1 --max-folds 24
 
+# 18) Kostenbewusste Schwelle: handeln nur, wo der Vorteil die Kosten deckt.
+#     e = k/(2m) je Bar, hergeleitet statt gewaehlt; gefittet wird genau ein
+#     Skalar je Fold. Ergebnis: neutral -- kein Sharpe-Gewinn, gleiches
+#     Rendite/Maximalverlust bei 81 statt 100 % Zeit im Markt.
+python scripts/18_cost_aware.py --timeframe H1 --max-folds 24
+
 # TensorBoard
 tensorboard --logdir artifacts/tb
 

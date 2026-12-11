@@ -104,6 +104,35 @@ class ExperimentEntry:
         )
 
 
+_FOLDNR = re.compile(r"\bFold\s+(\d+)")
+
+
+def dedupe_folds(entries):
+    """Doppelte Messungen derselben Variante und Foldnummer entfernen.
+
+    Ein Probelauf mit wenigen Folds und der spaetere vollstaendige Lauf
+    teilen denselben Variantenschluessel. Ohne Entdoppelung zaehlen die
+    ersten Folds zweimal und verschieben den Median -- einmal hat das einen
+    Median von +1,45 als +1,58 ausgewiesen.
+
+    Der spaetere Eintrag gewinnt: er stammt aus dem vollstaendigen Lauf.
+    Eintraege ohne Foldnummer in der Notiz bleiben alle stehen, denn ohne sie
+    ist nicht entscheidbar, ob zwei Messungen dieselbe sind.
+
+    Gibt ``(eintraege, n_entfernt)`` zurueck.
+    """
+    gesehen: dict[tuple[str, str], object] = {}
+    ohne_fold: list = []
+    for e in entries:
+        m = _FOLDNR.search(getattr(e, "note", "") or "")
+        if m is None:
+            ohne_fold.append(e)
+        else:
+            gesehen[(e.variant_key, m.group(1))] = e
+    behalten = list(gesehen.values()) + ohne_fold
+    return behalten, len(list(entries)) - len(behalten)
+
+
 class ExperimentLog:
     """Anhaengende JSONL-Datei mit allen Laeufen."""
 
